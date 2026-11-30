@@ -8,7 +8,7 @@
 // direction the wind blows toward. A rudder of +1 turns clockwise (to starboard on screen).
 import { CARGO, CHART, COMBAT, GOAL, PLAYER, PORTS, SAILING, TRADE, TREASURE_ISLAND, WIND } from './config.js';
 import { createRandom } from './random.js';
-import { clampToChart, isClearWater, LAND, pushOutOfLand, shoalAt } from './terrain.js';
+import { clamp, clampToChart, distance, isClearWater, LAND, pushOutOfLand, shoalAt } from './terrain.js';
 
 export const EVENT_DOCKED = 1;
 export const EVENT_DIG = 2;
@@ -47,9 +47,7 @@ const SPAWN_TRIES = 60;
 /** The swell's visual sway: amplitude (px, radians for roll) and periods (s). */
 const SWELL = { x: 2.2, y: 3, roll: 0.05, periodX: 5.3, periodY: 3.7, periodRoll: 4.4 };
 
-const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 const lerp = (from, to, amount) => from + (to - from) * amount;
-const distance = (ax, ay, bx, by) => Math.hypot(bx - ax, by - ay);
 
 /** The shortest signed turn from angle a to angle b, in -PI..PI. */
 export function angleDiff(a, b) {

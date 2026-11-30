@@ -7,8 +7,9 @@ import { CHART, ISLANDS, SHOALS, TREASURE_ISLAND } from './config.js';
 /** Land is every island plus the treasure island. */
 export const LAND = [...ISLANDS, TREASURE_ISLAND];
 
-const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
-const distance = (ax, ay, bx, by) => Math.hypot(bx - ax, by - ay);
+/** Shared geometry helpers: a value held within low..high, and the distance between two points. */
+export const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
+export const distance = (ax, ay, bx, by) => Math.hypot(bx - ax, by - ay);
 
 /** The shoal under a point, or null. */
 export function shoalAt(x, y) {

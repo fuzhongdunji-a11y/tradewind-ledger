@@ -7,13 +7,14 @@ import { addShip, KIND_ENEMY, pointOfSailFactor, setBallProgress, shipWeight } f
 import { forceBroadside } from './combat.js';
 import { SCREEN_OVER, SCREEN_PORT, SCREEN_SAIL, SCREEN_TITLE } from './render.js';
 import { buildOver } from './score.js';
+import { marketEvents } from './trade.js';
 
 /** The wind in every scene: blowing toward this angle off the ship's heading (a beam reach), this strong. */
 const WIND_OFF_HEADING = 1.0;
 const WIND_STRENGTH = 0.85;
 /** How far along its arc the play scene's balls hang: just off the muzzle, so flash and smoke are at their biggest. */
 const ARC_PROGRESS = 0.12;
-/** The end scene: a port with a cheap good to buy, and a believable mid-game ledger. */
+/** The end scene: the fallback port (used when no market event is running at the staged time), and a believable mid-game ledger. */
 const END_PORT = 'lantern';
 const END_TIME = 40;
 const END_LEDGER = { gold: 380, hull: 84, crew: 16, cargo: { spice: 8, cloth: 5 } };
@@ -87,11 +88,14 @@ function stagePlay(world) {
 }
 
 function stageEnd(world) {
-  const port = PORTS.find((entry) => entry.id === END_PORT);
   const player = world.player;
   world.ships.length = 0;
-  // Mid-way through the first market event (it always runs from at most 20 s to at least 70 s), so the news line shows.
+  // Mid-way through the first market event (it always runs from at most 20 s to at least 70 s). Dock where that
+  // event runs, so the port screen shows the event itself (news line, trend arrow, event-scaled price) instead of
+  // a rumour of one elsewhere; a real run can reach this too (sail to that port while its event runs).
   world.time = END_TIME;
+  const event = marketEvents(world).find((entry) => entry.strength > 0);
+  const port = PORTS.find((entry) => entry.id === (event ? event.port : END_PORT));
   Object.assign(player, { gold: END_LEDGER.gold, hull: END_LEDGER.hull, crew: END_LEDGER.crew, cargo: { ...END_LEDGER.cargo } });
   setUnderSail(world, port.x, port.y, 0, SAILING.startTrim);
   Object.assign(player, { speed: 0, dockedAt: port.id, nearPort: port.id });

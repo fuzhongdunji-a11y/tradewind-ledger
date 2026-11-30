@@ -1,11 +1,12 @@
-// The screenshot scenes behind ?shot=start|play|end. stageShot(world, name) takes a freshly created
+// The screenshot scenes behind ?shot=start|play|end|win. stageShot(world, name) takes a freshly created
 // world and rearranges it, field by field, into a frozen scene: nothing is simulated afterwards, so
 // the same seed always paints the same frame. Placement uses the real world objects (ships, balls),
 // never drawn fakes. Numbers come from SHOT in config.js; the few staging-only values live here.
 import { CARGO, PORTS, SAILING, SHOT } from './config.js';
 import { addShip, KIND_ENEMY, pointOfSailFactor, setBallProgress, shipWeight } from './world.js';
 import { forceBroadside } from './combat.js';
-import { SCREEN_PORT, SCREEN_SAIL, SCREEN_TITLE } from './render.js';
+import { SCREEN_OVER, SCREEN_PORT, SCREEN_SAIL, SCREEN_TITLE } from './render.js';
+import { buildOver } from './score.js';
 
 /** The wind in every scene: blowing toward this angle off the ship's heading (a beam reach), this strong. */
 const WIND_OFF_HEADING = 1.0;
@@ -16,6 +17,9 @@ const ARC_PROGRESS = 0.12;
 const END_PORT = 'lantern';
 const END_TIME = 40;
 const END_LEDGER = { gold: 380, hull: 84, crew: 16, cargo: { spice: 8, cloth: 5 } };
+/** The win scene: home port, a frozen clock under par (so the speed bonus is real), and an end-of-run ledger. */
+const WIN_TIME = 512;
+const WIN_LEDGER = { gold: 640, hull: 76, crew: 15, guns: 6, cargo: { rum: 6, spice: 4 } };
 
 /** Puts the ship under way at (x, y) on `heading`, sail at `trim`, at the speed that wind and weight would give it. */
 function setUnderSail(world, x, y, heading, trim) {
@@ -82,9 +86,28 @@ function stageEnd(world) {
   return { screen: SCREEN_PORT, menuIndex: 0, message: `Welcome to ${port.name}.`, best: 0, over: null };
 }
 
-/** Sets `world` to the named scene (start, play or end; any other name is start) and returns the ui to draw. */
+/** Docked at the home port with the chest aboard (the state checkWin calls a 'chest' win), score screen up. */
+function stageWin(world) {
+  const port = PORTS.find((entry) => entry.home);
+  const player = world.player;
+  world.ships.length = 0;
+  world.time = WIN_TIME;
+  world.chestTaken = true;
+  Object.assign(player, { ...WIN_LEDGER, cargo: { ...WIN_LEDGER.cargo }, chest: true });
+  setUnderSail(world, port.x, port.y, 0, SAILING.startTrim);
+  Object.assign(player, { speed: 0, dockedAt: port.id, nearPort: port.id });
+  // Built exactly as main.js does at a real win (no stored best yet).
+  const over = buildOver(world, 'victory', 'chest');
+  over.best = 0;
+  over.newBest = over.score > over.best;
+  if (over.newBest) over.best = over.score;
+  return { screen: SCREEN_OVER, menuIndex: 0, message: `Victory. Score ${over.score}.`, best: over.best, over };
+}
+
+/** Sets `world` to the named scene (start, play, end or win; any other name is start) and returns the ui to draw. */
 export function stageShot(world, name) {
   if (name === 'play') return stagePlay(world);
   if (name === 'end') return stageEnd(world);
+  if (name === 'win') return stageWin(world);
   return stageStart(world);
 }

@@ -13,8 +13,13 @@
 //   fx.flashOf(ship) -> 0..1     white overlay strength on a ship's hull
 //   fx.recoilOf(ship) -> 0..1    how far a ship that just fired is kicked back (the player has player.recoil)
 //   fx.shakeOffset() -> {x, y}   px to add to the camera
+//   fx.holdsWorld() -> bool      true while a hit or sinking freezes the world (main.js then runs no step)
+//   fx.zoomScale() -> 1..1.03    the firing pulse on the sea view's scale; exactly 1 when idle
 //   fx.floaters                  [{ text, x, y, screen, size, color, age, life }]; world px, or view px if `screen`
 //   fx.effects                   [{ type, x, y, angle, age, life, parts, wx, wy, dark, scale, ... }], world px
+// Hitstop and the firing zoom are driven only by event bits, so a staged ?shot= scene (noted with
+// events 0, never stepped) leaves both idle. The world is held in whole steps only: main.js simply
+// runs none while holdsWorld() is true; dt is never scaled.
 // The firing shake already exists (world.shake, set by combat.js and applied in render.js's camera).
 //
 // Gun effects. note() spots every new ball in world.balls (muzzle flash and powder smoke at the gun,
@@ -24,7 +29,7 @@
 // come from a private seeded generator (reset() reseeds it) used only in note() order, and ship-view.js
 // places everything from `age` alone, so the frame rate never changes what is painted.
 import { COMBAT, PALETTE, VIEW } from './config.js';
-import { EVENT_LOOT, EVENT_PLAYER_HIT } from './combat.js';
+import { EVENT_LOOT, EVENT_PLAYER_FIRED, EVENT_PLAYER_HIT } from './combat.js';
 import { EVENT_HIT_ISLAND, EVENT_SHIP_SUNK, EVENT_SUNK } from './world.js';
 import { createRandom } from './random.js';
 
@@ -32,6 +37,11 @@ const FLASH_SECONDS = 0.14;
 const FLASH_STRENGTH = 0.75;
 /** Camera kick when the player is hurt: px at the start, fading over `seconds`. Gentle on purpose. */
 const HURT_SHAKE = { px: 4, seconds: 0.2, rateX: 83, rateY: 71 };
+/** Hitstop (s of real time with no world step): a player's ball hitting a ship, or a ship the player sank.
+ *  After a hold, plain hits freeze nothing for `cooldown` more seconds (a broadside is one beat). */
+const HITSTOP = { hit: 0.05, sink: 0.09, cooldown: 0.4 };
+/** Firing pulse: the sea view is scaled up by `amount` at the shot and eases back over `seconds`. */
+const FIRE_ZOOM = { amount: 0.03, seconds: 0.25 };
 const FLOATER_SECONDS = 1.1;
 /** How far (px) a number climbs over its life; render.js eases it. */
 export const FLOATER_RISE = 46;
@@ -60,11 +70,21 @@ export function createFeedback() {
   let shake = 0;
   let clock = 0;
   let lane = 0;
+  let hold = 0;
+  let holdCooldown = 0;
+  let zoom = 0;
 
   function float(text, x, y, color, size, screen = false) {
     floaters.push({ text, x: x + LANES[lane % LANES.length], y, screen, size, color, age: 0, life: FLOATER_SECONDS });
     lane += 1;
     if (floaters.length > MAX_FLOATERS) floaters.shift();
+  }
+
+  /** Freeze the world for `seconds`; a plain hit is ignored in the cooldown, a sinking never is. Never stacks. */
+  function freeze(seconds) {
+    if (seconds <= HITSTOP.hit && holdCooldown > 0) return;
+    hold = Math.max(hold, seconds);
+    holdCooldown = Math.max(holdCooldown, seconds + HITSTOP.cooldown);
   }
 
   const spread = (amount) => (random() * 2 - 1) * amount;
@@ -155,6 +175,7 @@ export function createFeedback() {
         seenBalls.add(ball);
         muzzle(world, ball);
       }
+      if (events & EVENT_PLAYER_FIRED) zoom = FIRE_ZOOM.seconds;
       // One number per ship per step, however many balls of a broadside struck it.
       const damage = new Map();
       for (const landing of world.landings) {
@@ -164,6 +185,7 @@ export function createFeedback() {
         }
         if (!landing.ship) continue;
         flashes.set(landing.ship, FLASH_SECONDS);
+        if (landing.ship !== world.player && landing.owner === 'player') freeze(HITSTOP.hit);
         hullHit(world, landing.x, landing.y);
         damage.set(landing.ship, (damage.get(landing.ship) ?? 0) + landing.damage);
       }
@@ -171,7 +193,12 @@ export function createFeedback() {
         const hurt = ship === world.player;
         float(`-${Math.round(total)}`, ship.x, ship.y - 34, hurt ? PALETTE.warn : PALETTE.parchmentLight, hurt ? 26 : 22);
       }
-      if (events & EVENT_SHIP_SUNK) for (const ship of world.sunkShips) sinking(world, ship);
+      if (events & EVENT_SHIP_SUNK) {
+        for (const ship of world.sunkShips) {
+          sinking(world, ship);
+          if (ship.lastHitBy === 'player') freeze(HITSTOP.sink);
+        }
+      }
       if (events & EVENT_SUNK) smoke(world.player.x, world.player.y, 0, puffs(5, -Math.PI / 2, 30, 40), world.wind, { dark: true });
       if (events & (EVENT_PLAYER_HIT | EVENT_HIT_ISLAND)) shake = HURT_SHAKE.seconds;
       if (events & EVENT_LOOT && world.lastLoot) {
@@ -189,6 +216,9 @@ export function createFeedback() {
     update(dt) {
       clock += dt;
       shake = Math.max(0, shake - dt);
+      hold = Math.max(0, hold - dt);
+      holdCooldown = Math.max(0, holdCooldown - dt);
+      zoom = Math.max(0, zoom - dt);
       for (const table of [flashes, recoils]) {
         for (const [ship, left] of table) {
           if (left - dt <= 0) table.delete(ship);
@@ -213,6 +243,9 @@ export function createFeedback() {
       seenBalls = new WeakSet();
       random = createRandom(FX_SEED);
       shake = 0;
+      hold = 0;
+      holdCooldown = 0;
+      zoom = 0;
     },
 
     flashOf(ship) {
@@ -221,6 +254,15 @@ export function createFeedback() {
 
     recoilOf(ship) {
       return (recoils.get(ship) ?? 0) / RECOIL_SECONDS;
+    },
+
+    holdsWorld() {
+      return hold > 0;
+    },
+
+    zoomScale() {
+      const left = zoom / FIRE_ZOOM.seconds;
+      return 1 + FIRE_ZOOM.amount * left * left; // quick kick, eased out
     },
 
     shakeOffset() {

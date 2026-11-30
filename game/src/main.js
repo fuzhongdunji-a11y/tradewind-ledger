@@ -197,8 +197,8 @@ function runGame() {
 
   function handleSailing(command, dt) {
     if (command.trimStep) trimPulse = command.trimStep;
-    accumulator += dt;
-    while (accumulator >= STEP && ui.screen === SCREEN_SAIL) {
+    if (!fx.holdsWorld()) accumulator += dt; // hitstop: whole steps are skipped and the held time is not banked
+    while (accumulator >= STEP && ui.screen === SCREEN_SAIL && !fx.holdsWorld()) {
       accumulator -= STEP;
       const events = sailStep(command);
       noteEvents(events);

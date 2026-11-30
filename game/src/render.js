@@ -57,7 +57,7 @@ export function createRenderer(canvas) {
       y += Math.cos(world.time * 71) * amount;
     }
     if (fx) {
-      // The hurt kick (feedback.js); shot mode passes no fx, so staged scenes never shake.
+      // The hurt kick (feedback.js); a staged shot's fx is idle, so staged scenes never shake.
       const kick = fx.shakeOffset();
       x += kick.x;
       y += kick.y;
@@ -77,6 +77,8 @@ export function createRenderer(canvas) {
     ctx.rect(0, 0, VIEW.width, VIEW.height);
     ctx.clip();
     ctx.save();
+    const pulse = fx ? fx.zoomScale() : 1; // firing pulse (feedback.js); exactly 1 when idle, then no transform at all
+    if (pulse !== 1) ctx.transform(pulse, 0, 0, pulse, (VIEW.width * (1 - pulse)) / 2, (VIEW.height * (1 - pulse)) / 2);
     chart.drawSea(cam, world);
     chart.drawShoals(cam);
     chart.drawLand(cam, world);

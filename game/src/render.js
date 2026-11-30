@@ -25,7 +25,9 @@ const TAU = Math.PI * 2;
 const SHIP_NAME = 'The Tradewind';
 const ISLAND_NAMES = ['Bonehead Isle', 'Tern Rock', 'Mist Key', 'Anvil Isle', 'Skull Cay', 'Kraken Isle', 'Lonely Cay'];
 const WIND_FROM = ['E', 'SE', 'S', 'SW', 'W', 'NW', 'N', 'NE'];
-const SHIP_SCALE = 1.35;
+const SHIP_SCALE = 1.7;
+/** Clear space kept at each side of the sea view by centred title and overlay text. */
+const TITLE_MARGIN = 50;
 const WAVE_CELL = 110;
 const STREAKS = 16;
 const MINIMAP = { width: 150, margin: 12 };
@@ -66,12 +68,13 @@ export function createRenderer(canvas) {
     ctx.font = fonts.get(key);
   }
 
-  function text(value, x, y, size, color, align = 'left', bold = false) {
+  /** Draws text; `maxWidth` (optional) squeezes it to fit rather than letting it run off. */
+  function text(value, x, y, size, color, align = 'left', bold = false, maxWidth = undefined) {
     setFont(size, bold);
     ctx.textAlign = align;
     ctx.textBaseline = 'alphabetic';
     ctx.fillStyle = color;
-    ctx.fillText(value, x, y);
+    ctx.fillText(value, x, y, maxWidth);
   }
 
   /** Text with an ink outline, for labels over the sea. */
@@ -349,49 +352,64 @@ export function createRenderer(canvas) {
     ctx.lineWidth = 2.5;
     ctx.strokeStyle = PALETTE.ink;
     ctx.stroke();
+    // Deck, a keel line and a small stern cabin so the hull reads as a hull at any size.
+    ctx.beginPath();
+    ctx.moveTo(19, 0);
+    ctx.quadraticCurveTo(12, -6.5, -6, -6.5);
+    ctx.lineTo(-15, -4);
+    ctx.quadraticCurveTo(-18, 0, -15, 4);
+    ctx.lineTo(-6, 6.5);
+    ctx.quadraticCurveTo(12, 6.5, 19, 0);
     ctx.fillStyle = PALETTE.parchmentDark;
-    ctx.fillRect(-12, -4, 14, 8);
+    ctx.fill();
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.fillStyle = PALETTE.hull;
+    ctx.fillRect(-15, -3.5, 7, 7);
+    ctx.strokeRect(-15, -3.5, 7, 7);
 
-    // Sail: from the mast out along the boom, which swings to leeward; it billows with speed.
+    // Sail: a big triangle from the mast, its foot swinging out along the boom to leeward and
+    // its leech billowing with speed.
     const mastX = 4;
     const rel = look.windRel;
     const side = rel >= 0 ? 1 : -1;
-    const swing = 0.1 + 1.1 * (1 - Math.abs(rel) / Math.PI);
-    const length = 10 + 12 * look.trim;
+    const swing = 0.4 + 0.9 * (1 - Math.abs(rel) / Math.PI);
+    const length = 20 + 12 * look.trim;
     const endX = mastX - Math.cos(swing) * length;
     const endY = side * Math.sin(swing) * length;
-    let perpX = -endY + 0;
-    let perpY = endX - mastX;
-    if (perpX * Math.cos(rel) + perpY * Math.sin(rel) < 0) {
-      perpX = -perpX;
-      perpY = -perpY;
-    }
-    const norm = Math.hypot(perpX, perpY) || 1;
-    const billow = 2 + 7 * look.fullness;
-    const ctrlX = (mastX + endX) / 2 + (perpX / norm) * billow;
-    const ctrlY = endY / 2 + (perpY / norm) * billow;
+    const billow = 3 + 7 * look.fullness;
+    const headX = mastX + 17;
+    const tackX = mastX - 12;
     ctx.beginPath();
-    ctx.moveTo(mastX, 0);
-    ctx.quadraticCurveTo(ctrlX, ctrlY, endX, endY);
-    ctx.lineWidth = 11;
+    ctx.moveTo(headX, 0);
+    ctx.quadraticCurveTo((headX + endX) / 2 + 0, endY / 2 + side * billow, endX, endY);
+    ctx.lineTo(tackX, 0);
+    ctx.closePath();
+    ctx.fillStyle = look.sail;
+    ctx.fill();
+    if (look.stripe) {
+      ctx.save();
+      ctx.clip();
+      ctx.fillStyle = look.stripe;
+      for (let band = -40; band < 40; band += 10) ctx.fillRect(mastX + band, -40, 5, 80);
+      ctx.restore();
+    }
+    ctx.lineWidth = 2.5;
     ctx.strokeStyle = look.rim;
     ctx.stroke();
-    ctx.lineWidth = 7.5;
-    ctx.strokeStyle = look.sail;
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = PALETTE.ink;
+    ctx.beginPath();
+    ctx.moveTo(headX, 0);
+    ctx.lineTo(tackX, 0);
     ctx.stroke();
-    if (look.stripe) {
-      ctx.setLineDash([5, 5]);
-      ctx.strokeStyle = look.stripe;
-      ctx.stroke();
-      ctx.setLineDash([]);
-    }
     disc(mastX, 0, 3, PALETTE.ink);
     if (look.flag) {
       ctx.fillStyle = PALETTE.flag;
       ctx.beginPath();
-      ctx.moveTo(mastX, -2);
-      ctx.lineTo(mastX + 9, -5);
-      ctx.lineTo(mastX + 9, 1);
+      ctx.moveTo(headX, -1);
+      ctx.lineTo(headX + 10, -5);
+      ctx.lineTo(headX + 10, 3);
       ctx.fill();
     }
     ctx.restore();
@@ -402,8 +420,8 @@ export function createRenderer(canvas) {
     const length = 14 + 60 * share;
     const dx = Math.cos(heading);
     const dy = Math.sin(heading);
-    const sx = x - dx * 24;
-    const sy = y - dy * 24;
+    const sx = x - dx * 32;
+    const sy = y - dy * 32;
     ctx.strokeStyle = PALETTE.wake;
     ctx.lineWidth = 4;
     ctx.lineCap = 'round';
@@ -417,7 +435,7 @@ export function createRenderer(canvas) {
 
   function drawHullBar(x, y, ship) {
     if (ship.hull >= ship.maxHull) return;
-    bar(x - 20, y - 40, 40, 8, ship.hull / ship.maxHull, ship.hull / ship.maxHull > 0.4 ? PALETTE.good : PALETTE.warn);
+    bar(x - 24, y - 52, 48, 9, ship.hull / ship.maxHull, ship.hull / ship.maxHull > 0.4 ? PALETTE.good : PALETTE.warn);
   }
 
   function drawShips(world) {
@@ -451,13 +469,6 @@ export function createRenderer(canvas) {
       rim: PALETTE.ink,
       flag: false,
     });
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = PALETTE.gold;
-    ctx.setLineDash([3, 6]);
-    ctx.beginPath();
-    ctx.arc(px, py, 38, 0, TAU);
-    ctx.stroke();
-    ctx.setLineDash([]);
   }
 
   // --- cannon fire ---
@@ -689,21 +700,25 @@ export function createRenderer(canvas) {
     ctx.fillRect(0, 40, VIEW.width, 190);
     ctx.fillRect(0, 540, VIEW.width, 150);
     ctx.globalAlpha = 1;
-    setFont(76, true);
+    // Everything is centred on the sea view and squeezed to fit inside it with a clear margin.
+    const centre = VIEW.width / 2;
+    const fit = VIEW.width - 2 * TITLE_MARGIN;
+    setFont(68, true);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';
     ctx.lineWidth = 8;
+    ctx.lineJoin = 'round';
     ctx.strokeStyle = PALETTE.ink;
-    ctx.strokeText('TRADEWIND LEDGER', VIEW.width / 2, 135);
+    ctx.strokeText('TRADEWIND LEDGER', centre, 135, fit);
     ctx.fillStyle = PALETTE.parchmentLight;
-    ctx.fillText('TRADEWIND LEDGER', VIEW.width / 2, 135);
-    text('Trade low, sell high, sink the black sails.', VIEW.width / 2, 190, 28, PALETTE.gold, 'center', true);
+    ctx.fillText('TRADEWIND LEDGER', centre, 135, fit);
+    text('Trade low, sell high, sink the black sails.', centre, 190, 28, PALETTE.gold, 'center', true, fit);
     const pulse = 0.65 + 0.35 * Math.sin(world.time * 4);
     ctx.globalAlpha = pulse;
-    text('Enter: set sail', VIEW.width / 2, 600, 44, PALETTE.text, 'center', true);
+    text('Enter: set sail', centre, 600, 44, PALETTE.text, 'center', true, fit);
     ctx.globalAlpha = 1;
-    text(CONTROLS, VIEW.width / 2, 640, 22, PALETTE.parchment, 'center');
-    if (ui.best > 0) text(`Best score ${ui.best}`, VIEW.width / 2, 674, 22, PALETTE.gold, 'center', true);
+    text(CONTROLS, centre, 640, 22, PALETTE.parchment, 'center', false, fit);
+    if (ui.best > 0) text(`Best score ${ui.best}`, centre, 674, 22, PALETTE.gold, 'center', true, fit);
   }
 
   function drawPort(world, ui) {
@@ -774,7 +789,7 @@ export function createRenderer(canvas) {
     dim(0.6);
     text('PAUSED', VIEW.width / 2, 340, 72, PALETTE.parchmentLight, 'center', true);
     text('P: resume', VIEW.width / 2, 395, 30, PALETTE.gold, 'center', true);
-    text(CONTROLS, VIEW.width / 2, 450, 20, PALETTE.parchment, 'center');
+    text(CONTROLS, VIEW.width / 2, 450, 20, PALETTE.parchment, 'center', false, VIEW.width - 2 * TITLE_MARGIN);
   }
 
   function drawOver(ui) {
@@ -848,7 +863,11 @@ export function createRenderer(canvas) {
     else if (ui.screen === SCREEN_OVER && ui.over) drawOver(ui);
     ctx.restore();
 
+    // The ledger sits at the right edge: VIEW.width .. FIELD.width, full height.
+    ctx.save();
+    ctx.translate(VIEW.width, 0);
     drawPanel(world, ui);
+    ctx.restore();
   }
 
   resize();

@@ -65,7 +65,7 @@ function stagePlay(world) {
   enemy.speed = 0;
   const balls = forceBroadside(world, player, enemy.x, enemy.y);
   for (const ball of balls) setBallProgress(ball, ARC_PROGRESS);
-  return { screen: SCREEN_SAIL, menuIndex: 0, message: 'Black sail off the starboard bow!', best: 0, over: null };
+  return { screen: SCREEN_SAIL, menuIndex: 0, message: 'Black sail off the port beam!', best: 0, over: null };
 }
 
 function stageEnd(world) {

@@ -5,7 +5,7 @@
 import { COMBAT, PALETTE, SAILING } from './config.js';
 import { TAU } from './canvas-pen.js';
 
-const SHIP_SCALE = 1.7;
+const SHIP_SCALE = 2.2;
 const lerp = (from, to, amount) => from + (to - from) * amount;
 
 export function createShipView(pen) {
@@ -85,6 +85,14 @@ export function createShipView(pen) {
         for (let band = -40; band < 40; band += 10) ctx.fillRect(mastX + band, -40, 5, 80);
         ctx.restore();
       }
+      // Shade the outer (leech-side) half of the sail for a two-tone read; clipped to the sail path.
+      ctx.save();
+      ctx.clip();
+      ctx.globalAlpha = 0.24;
+      ctx.fillStyle = PALETTE.ink;
+      const mid = endY / 2;
+      ctx.fillRect(mastX - 40, side > 0 ? mid : -40, 80, side > 0 ? 40 - mid : mid + 40);
+      ctx.restore();
       ctx.lineWidth = 2.5;
       ctx.strokeStyle = look.rim;
       ctx.stroke();
@@ -126,6 +134,19 @@ export function createShipView(pen) {
     ctx.strokeStyle = PALETTE.wake;
     ctx.lineWidth = 4;
     ctx.stroke();
+    // Bow spray: foam flecks swept back from the stem along both sides. A pure function of position,
+    // heading and speed share (no randomness, no clock), so staged shots stay deterministic.
+    const bx = x + dx * 24 * SHIP_SCALE;
+    const by = y + dy * 24 * SHIP_SCALE;
+    for (let fleck = 0; fleck < 6; fleck += 1) {
+      const side = fleck % 2 ? 1 : -1;
+      const reach = (fleck >> 1) + 1;
+      const back = reach * 9 * share;
+      const out = (8 + reach * 6) * share * side;
+      const px = bx - dx * back - dy * out;
+      const py = by - dy * back + dx * out;
+      disc(px, py, 1.5 + 2.5 * share, PALETTE.wakeFoam);
+    }
   }
 
   function drawHullBar(x, y, ship, size) {

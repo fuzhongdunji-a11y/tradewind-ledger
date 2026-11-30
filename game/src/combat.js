@@ -147,6 +147,7 @@ function resolveLandings(world) {
     const ship = shipHitBy(world, landing);
     if (!ship) continue;
     landing.hit = true;
+    landing.ship = ship; // for feedback.js: which ship to flash
     ship.hull -= landing.damage;
     if (ship === world.player) {
       events |= EVENT_PLAYER_HIT;

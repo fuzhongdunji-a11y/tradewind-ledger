@@ -338,3 +338,6 @@ export const FONT = 'Georgia, "Palatino Linotype", "Book Antiqua", serif';
 
 /** Where the best score is kept between visits (this browser only). */
 export const BEST_KEY = 'tradewind-ledger.best';
+
+/** Sound: master volume (0..1) and the shortest gap (s) between two plays of the same effect. */
+export const AUDIO = { volume: 0.5, minGap: 0.04 };

@@ -14,6 +14,7 @@
 import { CAMERA, CARGO, CHART, COMBAT, FIELD, FONT, GOAL, ISLANDS, PALETTE, PANEL, PLAYER, PORTS, SAILING, SHOALS, TRADE, TREASURE_ISLAND, VIEW } from './config.js';
 import { cargoTons, holdSpace } from './world.js';
 import { portNews, portPrices } from './trade.js';
+import { FLOATER_RISE } from './feedback.js';
 
 export const SCREEN_TITLE = 'title';
 export const SCREEN_SAIL = 'sail';
@@ -352,6 +353,13 @@ export function createRenderer(canvas) {
     ctx.lineWidth = 2.5;
     ctx.strokeStyle = PALETTE.ink;
     ctx.stroke();
+    if (look.flash > 0) {
+      // Hit flash: a translucent white wash on the hull only, so the sail colours still tell the ships apart.
+      ctx.globalAlpha = look.flash;
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
     // Deck, a keel line and a small stern cabin so the hull reads as a hull at any size.
     ctx.beginPath();
     ctx.moveTo(19, 0);
@@ -449,7 +457,7 @@ export function createRenderer(canvas) {
     return { size: type?.size ?? 1, beam: type?.beam ?? 1, sails: type?.sails ?? 1, sailScale: type?.sailScale ?? 1 };
   }
 
-  function drawShips(world) {
+  function drawShips(world, fx) {
     const wind = world.wind;
     for (const ship of world.ships) {
       const share = ship.speed / ship.topSpeed;
@@ -458,6 +466,7 @@ export function createRenderer(canvas) {
       drawWake(ship.x, ship.y, ship.heading, share * 0.8);
       drawShip(ship.x, ship.y, ship.heading, {
         ...build,
+        flash: fx?.flashOf(ship),
         windRel: ((wind.angle - ship.heading + 3 * Math.PI) % TAU) - Math.PI,
         trim: 0.8,
         fullness: share,
@@ -475,6 +484,7 @@ export function createRenderer(canvas) {
     drawWake(px, py, player.heading, player.speed / SAILING.topSpeed);
     drawShip(px, py, player.heading + player.swell.roll, {
       windRel: ((wind.angle - player.heading + 3 * Math.PI) % TAU) - Math.PI,
+      flash: fx?.flashOf(player),
       size: 1,
       beam: 1,
       sails: 1,
@@ -854,7 +864,7 @@ export function createRenderer(canvas) {
 
   // --- one frame ---
 
-  function camera(world) {
+  function camera(world, fx) {
     const player = world.player;
     let x = player.x + Math.cos(player.heading) * CAMERA.lookAhead - VIEW.width / 2;
     let y = player.y + Math.sin(player.heading) * CAMERA.lookAhead - VIEW.height / 2;
@@ -865,16 +875,33 @@ export function createRenderer(canvas) {
       x += Math.sin(world.time * 83) * amount;
       y += Math.cos(world.time * 71) * amount;
     }
+    if (fx) {
+      // The hurt kick (feedback.js); shot mode passes no fx, so staged scenes never shake.
+      const kick = fx.shakeOffset();
+      x += kick.x;
+      y += kick.y;
+    }
     return { x, y };
   }
 
-  function draw(world, ui) {
+  /** Numbers that climb and fade: world-anchored ones follow the chart, `screen` ones sit in the view. */
+  function drawFloaters(fx, cam) {
+    for (const item of fx.floaters) {
+      const share = item.age / item.life;
+      const eased = 1 - (1 - share) * (1 - share);
+      ctx.globalAlpha = share < 0.65 ? 1 : 1 - (share - 0.65) / 0.35;
+      label(item.text, item.screen ? item.x : item.x - cam.x, (item.screen ? item.y : item.y - cam.y) - FLOATER_RISE * eased, item.size, item.color);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function draw(world, ui, fx) {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = PALETTE.backdrop;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.setTransform(screen.scale, 0, 0, screen.scale, screen.x, screen.y);
 
-    const cam = camera(world);
+    const cam = camera(world, fx);
     ctx.save();
     ctx.beginPath();
     ctx.rect(0, 0, VIEW.width, VIEW.height);
@@ -884,7 +911,7 @@ export function createRenderer(canvas) {
     drawShoals(cam);
     drawLand(cam, world);
     drawPorts(cam, world);
-    drawShips(world);
+    drawShips(world, fx);
     drawCannonFire(world);
     ctx.restore();
     drawWindStreaks(world);
@@ -895,6 +922,7 @@ export function createRenderer(canvas) {
     else if (ui.screen === SCREEN_PORT) drawPort(world, ui);
     else if (ui.screen === SCREEN_PAUSE) drawPause();
     else if (ui.screen === SCREEN_OVER && ui.over) drawOver(ui);
+    if (fx) drawFloaters(fx, cam);
     ctx.restore();
 
     // The ledger sits at the right edge: VIEW.width .. FIELD.width, full height.

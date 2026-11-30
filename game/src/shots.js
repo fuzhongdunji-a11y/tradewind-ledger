@@ -2,7 +2,7 @@
 // world and rearranges it, field by field, into a frozen scene: nothing is simulated afterwards, so
 // the same seed always paints the same frame. Placement uses the real world objects (ships, balls),
 // never drawn fakes. Numbers come from SHOT in config.js; the few staging-only values live here.
-import { CARGO, PORTS, SAILING, SHOT } from './config.js';
+import { CARGO, COMBAT, PORTS, SAILING, SHOT } from './config.js';
 import { addShip, KIND_ENEMY, pointOfSailFactor, setBallProgress, shipWeight } from './world.js';
 import { forceBroadside } from './combat.js';
 import { SCREEN_OVER, SCREEN_PORT, SCREEN_SAIL, SCREEN_TITLE } from './render.js';
@@ -72,6 +72,17 @@ function stagePlay(world) {
   enemy.speed = 0;
   const balls = forceBroadside(world, player, enemy.x, enemy.y);
   for (const ball of balls) setBallProgress(ball, ARC_PROGRESS);
+  // The landings are this same broadside's fall of shot, built as world.js stepBalls builds them and marked by the
+  // game's own hit rule (combat.js shipHitBy: within hitRadius of a living ship; the enemy is the only one here),
+  // so fx.note paints the impact (flash, debris, damage number) at the enemy. The balls stay at ARC_PROGRESS: the arc is drawn from them.
+  for (const ball of balls) {
+    const landing = { x: ball.toX, y: ball.toY, owner: ball.owner, damage: ball.damage };
+    if (enemy.hull > 0 && Math.hypot(landing.x - enemy.x, landing.y - enemy.y) < COMBAT.hitRadius) {
+      landing.hit = true;
+      landing.ship = enemy;
+    }
+    world.landings.push(landing);
+  }
   return { screen: SCREEN_SAIL, menuIndex: 0, message: 'Black sail off the port beam!', best: 0, over: null };
 }
 

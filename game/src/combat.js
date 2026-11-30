@@ -87,12 +87,13 @@ export function forceBroadside(world, ship, targetX, targetY, aimError = COMBAT.
   return balls;
 }
 
-function nearestEnemyInRange(world) {
+/** The nearest afloat ship of `kind` within cannon range of the player, or null. */
+function nearestInRange(world, kind) {
   const player = world.player;
   let best = null;
   let bestDistance = COMBAT.range;
   for (const ship of world.ships) {
-    if (ship.kind !== KIND_ENEMY) continue;
+    if (ship.kind !== kind || ship.hull <= 0) continue;
     const d = distance(player.x, player.y, ship.x, ship.y);
     if (d <= bestDistance) {
       best = ship;
@@ -105,7 +106,8 @@ function nearestEnemyInRange(world) {
 function firePlayer(world) {
   const player = world.player;
   if (player.guns <= 0) return 0;
-  const target = nearestEnemyInRange(world);
+  // Enemies first, so a fight is aimed as before; with none in range the guns take a merchant.
+  const target = nearestInRange(world, KIND_ENEMY) ?? nearestInRange(world, KIND_MERCHANT);
   let aim;
   if (target) aim = leadPoint(target, player.x, player.y);
   else aim = { x: player.x + Math.cos(player.heading) * COMBAT.range * BOW_SHOT_SHARE, y: player.y + Math.sin(player.heading) * COMBAT.range * BOW_SHOT_SHARE };
@@ -249,7 +251,7 @@ function updateEnemy(world, ship) {
 
 // --- merchant behaviour ---
 
-/** Where the danger is for a merchant: the nearest enemy, or the spot a ball is about to land, within fleeRange. */
+/** Where the danger is for a merchant: the nearest enemy, or a ball's current position (not its landing spot, which no sailor could know), within fleeRange. */
 function dangerNear(world, ship) {
   let danger = null;
   let nearest = COMBAT.merchant.fleeRange;
@@ -261,7 +263,7 @@ function dangerNear(world, ship) {
     }
   };
   for (const other of world.ships) if (other.kind === KIND_ENEMY) consider(other.x, other.y);
-  for (const ball of world.balls) consider(ball.toX, ball.toY);
+  for (const ball of world.balls) consider(ball.x, ball.y);
   return danger;
 }
 

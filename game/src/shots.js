@@ -25,6 +25,9 @@ const WIN_LEDGER = { gold: 2560, hull: 76, crew: 15, guns: 6, cargo: { rum: 6, s
 /** The win ship rides at anchor this far south of the port centre: still inside dock range (port.r + TRADE.dockRange),
  *  and it walks the camera far enough south that Skull Cay below Gull Haven sits whole in the frame (halo, land, name) instead of clipped by its lower edge. */
 const WIN_ANCHOR_DY = 90;
+/** The end ship rides at anchor this far east of the port centre: still inside dock range for every port (smallest port.r 55 + TRADE.dockRange 70 = 125 >= 100),
+ *  and it walks the camera far enough east that the island west of Cape Ember (halo included) leaves the frame whole instead of showing a clipped sliver at the left edge. */
+const END_ANCHOR_DX = 100;
 
 /** Puts the ship under way at (x, y) on `heading`, sail at `trim`, at the speed that wind and weight would give it. */
 function setUnderSail(world, x, y, heading, trim) {
@@ -99,7 +102,7 @@ function stageEnd(world) {
   const event = marketEvents(world).find((entry) => entry.strength > 0);
   const port = PORTS.find((entry) => entry.id === (event ? event.port : END_PORT));
   Object.assign(player, { gold: END_LEDGER.gold, hull: END_LEDGER.hull, crew: END_LEDGER.crew, cargo: { ...END_LEDGER.cargo } });
-  setUnderSail(world, port.x, port.y, 0, SAILING.startTrim);
+  setUnderSail(world, port.x + END_ANCHOR_DX, port.y, 0, SAILING.startTrim);
   Object.assign(player, { speed: 0, dockedAt: port.id, nearPort: port.id });
   return { screen: SCREEN_PORT, menuIndex: 0, message: `Welcome to ${port.name}.`, best: 0, over: null };
 }

@@ -368,15 +368,15 @@ export function createChartView(pen) {
     ctx.beginPath();
     ctx.arc(cx, cy, radius, 0, TAU);
     ctx.stroke();
+    // dial ticks run inward from the ring: long on the cardinals, short between, north in red
     for (let point = 0; point < 8; point += 1) {
       const angle = point * (TAU / 8) - Math.PI / 2;
-      const long = point % 2 === 0 ? radius : radius * 0.6;
-      ctx.fillStyle = point === 0 ? PALETTE.flag : PALETTE.ink;
+      const inner = radius * (point % 2 === 0 ? 0.55 : 0.8);
+      ctx.strokeStyle = point === 0 ? PALETTE.flag : PALETTE.ink;
       ctx.beginPath();
-      ctx.moveTo(cx + Math.cos(angle) * long, cy + Math.sin(angle) * long);
-      ctx.lineTo(cx + Math.cos(angle + 0.28) * radius * 0.25, cy + Math.sin(angle + 0.28) * radius * 0.25);
-      ctx.lineTo(cx + Math.cos(angle - 0.28) * radius * 0.25, cy + Math.sin(angle - 0.28) * radius * 0.25);
-      ctx.fill();
+      ctx.moveTo(cx + Math.cos(angle) * radius, cy + Math.sin(angle) * radius);
+      ctx.lineTo(cx + Math.cos(angle) * inner, cy + Math.sin(angle) * inner);
+      ctx.stroke();
     }
     text('N', cx, cy - radius - 14, 20, PALETTE.ink, 'center', true);
   }

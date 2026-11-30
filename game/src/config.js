@@ -153,22 +153,37 @@ export const COMBAT = {
   splashSeconds: 0.7,
   recoilKick: 10,
   shakeSeconds: 0.25,
+  /** Rules every enemy shares: sighting, fleeing, how many are afloat, and how the type mix shifts (see enemyTypes). */
   enemy: {
-    hull: 60,
-    crew: 8,
-    guns: 2,
-    topSpeed: 125,
     sightRange: 620,
-    fireRange: 300,
-    keepRange: 220,
     fleeHullShare: 0.3,
-    reload: 3.8,
-    aimError: 0.14,
-    lootGold: 60,
-    lootCargo: 3,
     /** Enemies afloat at once; they start spread across the chart, never within sightRange of the home port. */
     spawnCount: 4,
     respawnSeconds: 45,
+    /** Danger (0..1) = time / dangerSeconds + dangerPerKill per sinking; type weights run from weightStart to weightEnd with it. */
+    dangerSeconds: 540,
+    dangerPerKill: 0.06,
+  },
+  /**
+   * Enemy types. turnRate in rad/s; a ship closes to fireRange and backs off inside keepRange (px);
+   * damage is per gun hit. size scales the drawn hull, beam its width, sails the number of masts.
+   */
+  enemyTypes: {
+    raider: {
+      name: 'Raider', hull: 32, crew: 5, guns: 2, topSpeed: 165, turnRate: 1.9, fireRange: 210, keepRange: 120, reload: 2.4,
+      aimError: 0.18, damage: 4, lootGold: 40, lootCargo: 2, weightStart: 0.3, weightEnd: 0.25,
+      size: 0.85, beam: 0.75, sails: 1, sailScale: 0.8,
+    },
+    brig: {
+      name: 'Brig', hull: 60, crew: 8, guns: 2, topSpeed: 125, turnRate: 1.1, fireRange: 300, keepRange: 220, reload: 3.8,
+      aimError: 0.14, damage: 7, lootGold: 60, lootCargo: 3, weightStart: 0.7, weightEnd: 0.35,
+      size: 1, beam: 1, sails: 1, sailScale: 1,
+    },
+    galleon: {
+      name: 'Galleon', hull: 130, crew: 18, guns: 3, topSpeed: 85, turnRate: 0.6, fireRange: 390, keepRange: 290, reload: 5.2,
+      aimError: 0.12, damage: 10, lootGold: 210, lootCargo: 8, weightStart: 0, weightEnd: 0.4,
+      size: 1.4, beam: 1.15, sails: 2, sailScale: 1.05,
+    },
   },
   merchant: {
     hull: 40,
@@ -211,6 +226,33 @@ export const TRADE = {
 };
 
 /**
+ * The living market (trade.js): each port's price for a good wanders slowly within driftLow..driftHigh
+ * of its table price, and now and then a timed event hits one port and one good. All of it follows from
+ * the seed and world.time, so one seed always gives the same market.
+ */
+export const MARKET = {
+  driftLow: 0.8,
+  driftHigh: 1.25,
+  /** Two slow waves per port+good; periods in seconds. */
+  driftPeriods: [140, 61],
+  /** A new event may start in each slot of slotSeconds (the first slot always has one), with eventChance. */
+  slotSeconds: 60,
+  eventChance: 0.7,
+  /** An event starts up to startJitter into its slot and lasts durationMin..durationMax, so at most two overlap. */
+  startJitter: 20,
+  durationMin: 70,
+  durationMax: 100,
+  /** An event's effect eases in and out over this many seconds. */
+  rampSeconds: 8,
+  shortage: { low: 1.6, high: 2.2 },
+  glut: { low: 0.5, high: 0.7 },
+  shortageChance: 0.5,
+  /** The final price stays within these shares of the table price. */
+  floor: 0.35,
+  ceiling: 2.6,
+};
+
+/**
  * The goal. Win by either route, once docked at the home port (PORTS entry with home: true):
  * sail the chest home (worth treasureGold), or trade until the purse holds winGold. Lose if sunk.
  */
@@ -241,7 +283,7 @@ export const SHOT = {
   play: {
     player: { x: 1700, y: 1150, heading: 5.4, trim: 0.7, cargo: 14, guns: 4, hull: 62, crew: 15, gold: 340 },
     /** Open water up-left, sailing toward the player: nearest feature is the shoal at (1100, 1100), 316 px away. */
-    enemies: [{ dx: -330, dy: -215, heading: 0.58, hull: 60 }],
+    enemies: [{ dx: -330, dy: -215, heading: 0.58, type: 'galleon' }],
     /** Arcs in flight: the player's broadside at the near enemy, and that enemy's reply. */
     balls: [
       { from: 'player', to: 0, progress: 0.5 },

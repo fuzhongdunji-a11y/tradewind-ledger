@@ -69,11 +69,11 @@ function leadPoint(target, fromX, fromY) {
 
 /**
  * Fires one ball per gun from `ship` (the player or another ship) toward (targetX, targetY), each with
- * its own aim error of up to `aimError` radians either side. It ignores reload and range and sets no
+ * its own aim error of up to `aimError` radians either side, each hitting for `damage`. It ignores reload and range and sets no
  * recoil: the normal paths do that around it. Returns the balls, so a staged shot can set
  * `ball.progress` to freeze an arc mid-flight.
  */
-export function forceBroadside(world, ship, targetX, targetY, aimError = COMBAT.spread) {
+export function forceBroadside(world, ship, targetX, targetY, aimError = COMBAT.spread, damage = COMBAT.damagePerGun) {
   const owner = ownerOf(world, ship);
   const guns = Math.max(1, ship.guns);
   const bearing = Math.atan2(targetY - ship.y, targetX - ship.x);
@@ -84,7 +84,7 @@ export function forceBroadside(world, ship, targetX, targetY, aimError = COMBAT.
     const x = ship.x + Math.cos(ship.heading) * slot;
     const y = ship.y + Math.sin(ship.heading) * slot;
     const aim = bearing + (world.random() * 2 - 1) * aimError;
-    balls.push(spawnBall(world, owner, x, y, x + Math.cos(aim) * range, y + Math.sin(aim) * range, COMBAT.damagePerGun));
+    balls.push(spawnBall(world, owner, x, y, x + Math.cos(aim) * range, y + Math.sin(aim) * range, damage));
   }
   return balls;
 }
@@ -169,7 +169,7 @@ function collectLoot(world) {
   const player = world.player;
   for (const ship of world.sunkShips) {
     if (ship.lastHitBy !== 'player') continue;
-    const stats = ship.kind === KIND_ENEMY ? COMBAT.enemy : COMBAT.merchant;
+    const stats = ship.kind === KIND_ENEMY ? COMBAT.enemyTypes[ship.type] : COMBAT.merchant;
     const loot = { kind: ship.kind, gold: stats.lootGold, tons: 0, good: null };
     player.gold += stats.lootGold;
     if (world.random() < LOOT_CARGO_CHANCE) {
@@ -204,28 +204,31 @@ function enemyFlees(ship, player) {
 
 /** The heading that closes on the player while turning the ship broadside to it, and backs off when too close. */
 function firingHeading(ship, player, range) {
+  const type = COMBAT.enemyTypes[ship.type];
   const bearing = Math.atan2(player.y - ship.y, player.x - ship.x);
   const quarter = Math.PI / 2;
   let offset = quarter;
-  if (range < COMBAT.enemy.keepRange) offset += ((COMBAT.enemy.keepRange - range) / COMBAT.enemy.keepRange) * quarter;
-  else if (range > COMBAT.enemy.fireRange) offset -= clamp((range - COMBAT.enemy.fireRange) / (COMBAT.enemy.sightRange - COMBAT.enemy.fireRange), 0, 1) * quarter;
+  if (range < type.keepRange) offset += ((type.keepRange - range) / type.keepRange) * quarter;
+  else if (range > type.fireRange) offset -= clamp((range - type.fireRange) / (COMBAT.enemy.sightRange - type.fireRange), 0, 1) * quarter;
   return bearing + ship.side * offset;
 }
 
 function enemyFiresAt(world, ship, range) {
   const player = world.player;
-  if (ship.reload > 0 || ship.guns <= 0 || range > COMBAT.enemy.fireRange) return 0;
+  const type = COMBAT.enemyTypes[ship.type];
+  if (ship.reload > 0 || ship.guns <= 0 || range > type.fireRange) return 0;
   const bearing = Math.atan2(player.y - ship.y, player.x - ship.x);
   if (Math.abs(Math.cos(angleDiff(ship.heading, bearing))) > BROADSIDE_TOLERANCE) return 0;
   const aim = leadPoint(player, ship.x, ship.y);
-  forceBroadside(world, ship, aim.x, aim.y, COMBAT.enemy.aimError);
-  ship.reload = COMBAT.enemy.reload * (1 + (world.random() * 2 - 1) * RELOAD_JITTER);
+  forceBroadside(world, ship, aim.x, aim.y, type.aimError, type.damage);
+  ship.reload = type.reload * (1 + (world.random() * 2 - 1) * RELOAD_JITTER);
   return EVENT_ENEMY_FIRED;
 }
 
 /** Runs one enemy's state machine; returns event flags, and true in `gone` when it should leave the sea. */
 function updateEnemy(world, ship) {
   const player = world.player;
+  const type = COMBAT.enemyTypes[ship.type];
   const range = distance(ship.x, ship.y, player.x, player.y);
   const sighted = !player.dockedAt && range < COMBAT.enemy.sightRange * (ship.aiState === STATE_PATROL ? 1 : LOSE_SIGHT_SHARE);
 
@@ -239,8 +242,8 @@ function updateEnemy(world, ship) {
     ship.controlled = false;
     return { events: 0, gone: false };
   }
-  if (ship.aiState === STATE_PATROL) ship.reload = Math.max(ship.reload, world.random() * COMBAT.enemy.reload * FIRST_SHOT_SHARE);
-  ship.aiState = range > COMBAT.enemy.fireRange ? STATE_APPROACH : STATE_FIGHT;
+  if (ship.aiState === STATE_PATROL) ship.reload = Math.max(ship.reload, world.random() * type.reload * FIRST_SHOT_SHARE);
+  ship.aiState = range > type.fireRange ? STATE_APPROACH : STATE_FIGHT;
   setOrder(ship, firingHeading(ship, player, range), ship.aiState === STATE_APPROACH ? 1 : 0.6);
   return { events: ship.aiState === STATE_FIGHT ? enemyFiresAt(world, ship, range) : 0, gone: false };
 }

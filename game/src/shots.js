@@ -14,6 +14,7 @@ const WIND_STRENGTH = 0.85;
 const ARC_PROGRESS = 0.5;
 /** The end scene: a port with a cheap good to buy, and a believable mid-game ledger. */
 const END_PORT = 'lantern';
+const END_TIME = 40;
 const END_LEDGER = { gold: 380, hull: 84, crew: 16, cargo: { spice: 8, cloth: 5 } };
 
 /** Puts the ship under way at (x, y) on `heading`, sail at `trim`, at the speed that wind and weight would give it. */
@@ -41,7 +42,7 @@ function setUnderSail(world, x, y, heading, trim) {
 /** Adds a black-sail enemy at an offset from the player, under way on `heading`. */
 function placeEnemy(world, offset) {
   const player = world.player;
-  return addShip(world, KIND_ENEMY, player.x + offset.dx, player.y + offset.dy, offset.heading);
+  return addShip(world, KIND_ENEMY, player.x + offset.dx, player.y + offset.dy, offset.heading, { type: offset.type ?? 'brig' });
 }
 
 function stageStart(world) {
@@ -72,6 +73,8 @@ function stageEnd(world) {
   const port = PORTS.find((entry) => entry.id === END_PORT);
   const player = world.player;
   world.ships.length = 0;
+  // Mid-way through the first market event (it always runs from at most 20 s to at least 70 s), so the news line shows.
+  world.time = END_TIME;
   Object.assign(player, { gold: END_LEDGER.gold, hull: END_LEDGER.hull, crew: END_LEDGER.crew, cargo: { ...END_LEDGER.cargo } });
   setUnderSail(world, port.x, port.y, 0, SAILING.startTrim);
   Object.assign(player, { speed: 0, dockedAt: port.id, nearPort: port.id });

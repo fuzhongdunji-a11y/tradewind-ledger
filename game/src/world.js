@@ -222,10 +222,15 @@ export function createWorld(seed) {
  * `aiState`, `reload` and `timer` are free for combat.js to use.
  */
 export function addShip(world, kind, x, y, heading, overrides = {}) {
-  const stats = kind === KIND_ENEMY ? COMBAT.enemy : COMBAT.merchant;
+  const type = kind === KIND_ENEMY ? overrides.type ?? 'brig' : null;
+  const stats = kind === KIND_ENEMY ? COMBAT.enemyTypes[type] : COMBAT.merchant;
   const ship = {
     id: world.nextShipId,
     kind,
+    /** An enemy's type id (a COMBAT.enemyTypes key), or null for a merchant. */
+    type,
+    /** Rad/s this ship's rudder turns it (the world's default for merchants). */
+    turnRate: stats.turnRate ?? SAILING.turnRate,
     x,
     y,
     heading,
@@ -288,6 +293,21 @@ function randomChartPoint(world) {
   };
 }
 
+/** Picks an enemy type by weight; the mix moves toward the heavier types as time passes and kills mount (seeded). */
+function pickEnemyType(world) {
+  const rules = COMBAT.enemy;
+  const danger = clamp(world.time / rules.dangerSeconds + world.kills * rules.dangerPerKill, 0, 1);
+  const ids = Object.keys(COMBAT.enemyTypes);
+  const weights = ids.map((id) => lerp(COMBAT.enemyTypes[id].weightStart, COMBAT.enemyTypes[id].weightEnd, danger));
+  let roll = world.random() * weights.reduce((sum, weight) => sum + weight, 0);
+  for (let index = 0; index < ids.length; index += 1) {
+    roll -= weights[index];
+    if (roll < 0) return ids[index];
+  }
+  // Only reachable through rounding: fall back to the last type that has weight.
+  return ids[weights.map((weight) => weight > 0).lastIndexOf(true)];
+}
+
 function placeStartingShips(world) {
   const random = world.random;
   for (let index = 0; index < COMBAT.enemy.spawnCount; index += 1) {
@@ -296,7 +316,7 @@ function placeStartingShips(world) {
       point = randomChartPoint(world);
       if (isClearWater(point.x, point.y, LAND_CLEARANCE) && distance(point.x, point.y, HOME_PORT.x, HOME_PORT.y) > COMBAT.enemy.sightRange) break;
     }
-    addShip(world, KIND_ENEMY, point.x, point.y, random() * TAU);
+    addShip(world, KIND_ENEMY, point.x, point.y, random() * TAU, { type: pickEnemyType(world) });
   }
   for (let index = 0; index < COMBAT.merchant.count; index += 1) {
     const port = PORTS[(index * 2 + 1) % PORTS.length];
@@ -313,7 +333,7 @@ function spawnAtEdge(world, kind) {
   const x = side === 0 ? inset : side === 1 ? CHART.width - inset : lerp(inset, CHART.width - inset, along);
   const y = side === 2 ? inset : side === 3 ? CHART.height - inset : lerp(inset, CHART.height - inset, along);
   const towardMiddle = Math.atan2(CHART.height / 2 - y, CHART.width / 2 - x);
-  addShip(world, kind, x, y, towardMiddle + (random() - 0.5) * 0.8);
+  addShip(world, kind, x, y, towardMiddle + (random() - 0.5) * 0.8, kind === KIND_ENEMY ? { type: pickEnemyType(world) } : {});
 }
 
 function respawnMissingShips(world, dt) {
@@ -536,7 +556,7 @@ function defaultOrder(world, ship) {
 }
 
 function moveShip(ship, dt) {
-  ship.heading = turnToward(ship.heading, ship.order.heading, SAILING.turnRate * dt);
+  ship.heading = turnToward(ship.heading, ship.order.heading, ship.turnRate * dt);
   const shoalFactor = shoalAt(ship.x, ship.y) ? CHART.shoalSlow : 1;
   const target = ship.topSpeed * clamp(ship.order.speed, 0, 1) * shoalFactor;
   ship.speed += clamp(target - ship.speed, -SAILING.drag * dt, SAILING.acceleration * dt);

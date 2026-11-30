@@ -13,7 +13,7 @@
 // }
 import { CAMERA, CARGO, CHART, COMBAT, FIELD, FONT, GOAL, ISLANDS, PALETTE, PANEL, PLAYER, PORTS, SAILING, SHOALS, TRADE, TREASURE_ISLAND, VIEW } from './config.js';
 import { cargoTons, holdSpace } from './world.js';
-import { portPrices } from './trade.js';
+import { portNews, portPrices } from './trade.js';
 
 export const SCREEN_TITLE = 'title';
 export const SCREEN_SAIL = 'sail';
@@ -336,7 +336,7 @@ export function createRenderer(canvas) {
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(heading);
-    ctx.scale(SHIP_SCALE, SHIP_SCALE);
+    ctx.scale(SHIP_SCALE * look.size, SHIP_SCALE * look.size * look.beam);
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
 
@@ -370,47 +370,52 @@ export function createRenderer(canvas) {
 
     // Sail: a big triangle from the mast, its foot swinging out along the boom to leeward and
     // its leech billowing with speed.
-    const mastX = 4;
+    // A two-masted ship (galleon) carries a big mainsail aft and a smaller foresail.
+    const masts = look.sails === 2 ? [{ x: -3, share: 1 }, { x: 13, share: 0.6 }] : [{ x: 4, share: 1 }];
     const rel = look.windRel;
     const side = rel >= 0 ? 1 : -1;
     const swing = 0.4 + 0.9 * (1 - Math.abs(rel) / Math.PI);
-    const length = 20 + 12 * look.trim;
-    const endX = mastX - Math.cos(swing) * length;
-    const endY = side * Math.sin(swing) * length;
-    const billow = 3 + 7 * look.fullness;
-    const headX = mastX + 17;
-    const tackX = mastX - 12;
-    ctx.beginPath();
-    ctx.moveTo(headX, 0);
-    ctx.quadraticCurveTo((headX + endX) / 2 + 0, endY / 2 + side * billow, endX, endY);
-    ctx.lineTo(tackX, 0);
-    ctx.closePath();
-    ctx.fillStyle = look.sail;
-    ctx.fill();
-    if (look.stripe) {
-      ctx.save();
-      ctx.clip();
-      ctx.fillStyle = look.stripe;
-      for (let band = -40; band < 40; band += 10) ctx.fillRect(mastX + band, -40, 5, 80);
-      ctx.restore();
-    }
-    ctx.lineWidth = 2.5;
-    ctx.strokeStyle = look.rim;
-    ctx.stroke();
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = PALETTE.ink;
-    ctx.beginPath();
-    ctx.moveTo(headX, 0);
-    ctx.lineTo(tackX, 0);
-    ctx.stroke();
-    disc(mastX, 0, 3, PALETTE.ink);
-    if (look.flag) {
-      ctx.fillStyle = PALETTE.flag;
+    for (const mast of masts) {
+      const mastX = mast.x;
+      const scale = mast.share * look.sailScale;
+      const length = (20 + 12 * look.trim) * scale;
+      const endX = mastX - Math.cos(swing) * length;
+      const endY = side * Math.sin(swing) * length;
+      const billow = (3 + 7 * look.fullness) * scale;
+      const headX = mastX + 17 * scale;
+      const tackX = mastX - 12 * scale;
       ctx.beginPath();
-      ctx.moveTo(headX, -1);
-      ctx.lineTo(headX + 10, -5);
-      ctx.lineTo(headX + 10, 3);
+      ctx.moveTo(headX, 0);
+      ctx.quadraticCurveTo((headX + endX) / 2, endY / 2 + side * billow, endX, endY);
+      ctx.lineTo(tackX, 0);
+      ctx.closePath();
+      ctx.fillStyle = look.sail;
       ctx.fill();
+      if (look.stripe) {
+        ctx.save();
+        ctx.clip();
+        ctx.fillStyle = look.stripe;
+        for (let band = -40; band < 40; band += 10) ctx.fillRect(mastX + band, -40, 5, 80);
+        ctx.restore();
+      }
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = look.rim;
+      ctx.stroke();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = PALETTE.ink;
+      ctx.beginPath();
+      ctx.moveTo(headX, 0);
+      ctx.lineTo(tackX, 0);
+      ctx.stroke();
+      disc(mastX, 0, 3, PALETTE.ink);
+      if (look.flag && mast === masts[masts.length - 1]) {
+        ctx.fillStyle = PALETTE.flag;
+        ctx.beginPath();
+        ctx.moveTo(headX, -1);
+        ctx.lineTo(headX + 10, -5);
+        ctx.lineTo(headX + 10, 3);
+        ctx.fill();
+      }
     }
     ctx.restore();
   }
@@ -433,9 +438,15 @@ export function createRenderer(canvas) {
     ctx.stroke();
   }
 
-  function drawHullBar(x, y, ship) {
+  function drawHullBar(x, y, ship, size) {
     if (ship.hull >= ship.maxHull) return;
-    bar(x - 24, y - 52, 48, 9, ship.hull / ship.maxHull, ship.hull / ship.maxHull > 0.4 ? PALETTE.good : PALETTE.warn);
+    bar(x - 24, y - 52 * size, 48, 9, ship.hull / ship.maxHull, ship.hull / ship.maxHull > 0.4 ? PALETTE.good : PALETTE.warn);
+  }
+
+  /** Hull size and sail plan of a ship: enemies differ by type (raider small and sleek, galleon big with two sails). */
+  function shipBuild(ship) {
+    const type = ship.type ? COMBAT.enemyTypes[ship.type] : null;
+    return { size: type?.size ?? 1, beam: type?.beam ?? 1, sails: type?.sails ?? 1, sailScale: type?.sailScale ?? 1 };
   }
 
   function drawShips(world) {
@@ -443,8 +454,10 @@ export function createRenderer(canvas) {
     for (const ship of world.ships) {
       const share = ship.speed / ship.topSpeed;
       const enemy = ship.kind === 'enemy';
+      const build = shipBuild(ship);
       drawWake(ship.x, ship.y, ship.heading, share * 0.8);
       drawShip(ship.x, ship.y, ship.heading, {
+        ...build,
         windRel: ((wind.angle - ship.heading + 3 * Math.PI) % TAU) - Math.PI,
         trim: 0.8,
         fullness: share,
@@ -453,7 +466,7 @@ export function createRenderer(canvas) {
         rim: enemy ? PALETTE.parchmentDark : PALETTE.ink,
         flag: enemy,
       });
-      drawHullBar(ship.x, ship.y, ship);
+      drawHullBar(ship.x, ship.y, ship, build.size);
     }
     const player = world.player;
     const kick = player.recoil || 0;
@@ -462,6 +475,10 @@ export function createRenderer(canvas) {
     drawWake(px, py, player.heading, player.speed / SAILING.topSpeed);
     drawShip(px, py, player.heading + player.swell.roll, {
       windRel: ((wind.angle - player.heading + 3 * Math.PI) % TAU) - Math.PI,
+      size: 1,
+      beam: 1,
+      sails: 1,
+      sailScale: 1,
       trim: player.trim,
       fullness: Math.min(1, 0.3 + player.speed / SAILING.topSpeed) * player.trim,
       sail: PALETTE.playerSail,
@@ -730,8 +747,14 @@ export function createRenderer(canvas) {
     const x = (VIEW.width - w) / 2;
     const y = (VIEW.height - h) / 2;
     box(x, y, w, h);
-    text(port.name, x + w / 2, y + 48, 38, PALETTE.gold, 'center', true);
-    text('Market and shipwright', x + w / 2, y + 74, 18, PALETTE.muted, 'center');
+    text(port.name, x + w / 2, y + 42, 36, PALETTE.gold, 'center', true);
+    // Market news: events here (red = prices spike, green = prices crash), then one rumour of another port.
+    const news = portNews(world, port.id).slice(0, 2);
+    if (news.length === 0) text('Market and shipwright', x + w / 2, y + 68, 18, PALETTE.muted, 'center');
+    news.forEach((item, line) => {
+      const color = item.here ? (item.kind === 'shortage' ? PALETTE.warn : PALETTE.good) : PALETTE.muted;
+      text(item.text, x + w / 2, y + 66 + line * 20, item.here ? 19 : 16, color, 'center', item.here);
+    });
     const colName = x + 44;
     const colBuy = x + 360;
     const colSell = x + 460;
@@ -765,6 +788,17 @@ export function createRenderer(canvas) {
         const good = goods[index];
         const basePrice = TRADE.goods[index].basePrice;
         text(`${good.name}  (${good.weight} t)`, colName, base, 26, PALETTE.text, 'left', true);
+        if (good.trend !== 0) {
+          // Arrow beside the price: up and red for a shortage, down and green for a glut.
+          const ax = colBuy - 66;
+          const ay = base - 9;
+          ctx.fillStyle = good.trend > 0 ? PALETTE.warn : PALETTE.good;
+          ctx.beginPath();
+          ctx.moveTo(ax, ay - good.trend * 9);
+          ctx.lineTo(ax - 8, ay + good.trend * 6);
+          ctx.lineTo(ax + 8, ay + good.trend * 6);
+          ctx.fill();
+        }
         text(`${good.buy}`, colBuy, base, 26, good.buy <= basePrice * 0.85 ? PALETTE.good : good.buy >= basePrice * 1.2 ? PALETTE.warn : PALETTE.text, 'right', true);
         text(`${good.sell}`, colSell, base, 26, good.sell >= basePrice * 1.1 ? PALETTE.good : PALETTE.text, 'right', true);
         text(`${good.held}`, colHeld, base, 26, PALETTE.text, 'right', true);

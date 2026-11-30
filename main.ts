@@ -1,15 +1,16 @@
-// A working best-game-01 entry (Node 22, standard library only): the game is this directory's
-// game/ folder, plain static files a desktop browser loads offline (game/index.html and its ES
-// modules, no library and no network request), and the program hands it in. It copies game/ and
-// screenshots/ from beside this file to /output and writes /output/dossier.json, the summary the
-// judge reads, with the vendored make.fun library. A starting point, not a winner: Block Dodger, a
-// plain 2D canvas game where a paddle dodges falling blocks and catches coins, with a title screen,
-// score, lives and levels, game over and restart, flat colours and no sound. Build your own game
-// (any genre, any library you vendor under game/, or none), put your 3 or 4 PNG or JPEG screenshots
-// in screenshots/ (the first by name is the cover) and run it.
+// Tradewind Ledger: handover program. The entry is an original 2D top-down pirate game of sailing,
+// trading and naval combat on a charted sea. It is plain static files under game/ (game/index.html
+// and its ES modules in game/src/): no build step, no library, no network request. This program
+// (Node 22, standard library only) copies game/ and screenshots/ from beside this file into the
+// output directory and writes dossier.json there, the summary the judge reads, built with the
+// vendored make.fun library in vendor/makefun-game.ts. Before copying it checks that game/index.html
+// exists and that screenshots/ holds an image; if not it prints the error on stderr, exits 1 and
+// writes nothing. After a good run it prints one summary line on stderr (stderr only: the output
+// directory's bytes are the same as without it).
 //
-// Serve it locally with `node serve.ts`, then open http://localhost:8080.
-// Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
+// Play it locally: `node serve.ts`, then open http://localhost:8080.
+// Hand it over: the output directory is /output; outside the grader's container, set
+// MAKEFUN_OUTPUT_DIR to stand in for it:
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 
 import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -21,6 +22,20 @@ import { DOSSIER_MAX_BYTES, DOSSIER_MAX_IMAGES, DossierError, GAME_PATH_MAX_BYTE
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
+
+// Preflight: refuse early, with nothing written, when the entry has no page or no screenshot.
+const hasPage = existsSync(join(here, 'game', 'index.html'));
+const shotNames = existsSync(join(here, 'screenshots'))
+  ? readdirSync(join(here, 'screenshots'), { withFileTypes: true })
+      .filter((e) => e.isFile() && !e.name.startsWith('.') && /\.(png|jpe?g)$/i.test(e.name))
+      .map((e) => e.name)
+      .sort()
+  : [];
+if (!hasPage || shotNames.length === 0) {
+  console.error(`Tradewind Ledger: not handed over: ${hasPage ? '' : 'game/index.html is missing. '}${shotNames.length > 0 ? '' : 'screenshots/ holds no PNG or JPEG image.'}`.trimEnd());
+  process.exit(1);
+}
+const gameFileCount = readdirSync(join(here, 'game'), { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).length;
 
 mkdirSync(out, { recursive: true });
 cpSync(join(here, 'game'), join(out, 'game'), { recursive: true });
@@ -43,6 +58,7 @@ try {
     join(out, 'dossier.json'),
     buildDossier(out, caps),
   );
+  console.error(`Tradewind Ledger: dossier.json written to ${out}; ${gameFileCount} files copied from game/; screenshots: ${shotNames.join(', ')}`);
 } catch (err) {
   if (!(err instanceof DossierError)) throw err;
   // buildDossier stops at its first refusal; print every one, each path with the cap it is over, and exit 1. The

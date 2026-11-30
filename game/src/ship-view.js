@@ -114,14 +114,17 @@ export function createShipView(pen) {
     const dy = Math.sin(heading);
     const sx = x - dx * 32;
     const sy = y - dy * 32;
-    ctx.strokeStyle = PALETTE.wake;
-    ctx.lineWidth = 4;
     ctx.lineCap = 'round';
     ctx.beginPath();
     for (const spread of [-0.3, 0.3]) {
       ctx.moveTo(sx, sy);
       ctx.lineTo(sx - dx * length - dy * spread * length, sy - dy * length + dx * spread * length);
     }
+    ctx.strokeStyle = PALETTE.wakeFoam; // soft foam edge under the crisp wake line
+    ctx.lineWidth = 9;
+    ctx.stroke();
+    ctx.strokeStyle = PALETTE.wake;
+    ctx.lineWidth = 4;
     ctx.stroke();
   }
 

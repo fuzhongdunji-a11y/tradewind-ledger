@@ -316,6 +316,8 @@ export const PALETTE = {
   ink: '#2b1d10',
   inkSoft: '#5a4630',
   wake: 'rgba(255, 255, 255, 0.35)',
+  wakeFoam: 'rgba(255, 255, 255, 0.13)',
+  swell: 'rgba(150, 205, 235, 0.11)',
   splash: '#e8f6ff',
   arc: '#fff3c4',
   arcShadow: 'rgba(0, 0, 0, 0.35)',

@@ -6,6 +6,9 @@ import { TAU } from './canvas-pen.js';
 const ISLAND_NAMES = ['Bonehead Isle', 'Tern Rock', 'Mist Key', 'Anvil Isle', 'Skull Cay', 'Kraken Isle', 'Lonely Cay'];
 const WAVE_CELL = 110;
 const STREAKS = 16;
+const PATCH_CELL = 380; // tonal patches: one soft blob per cell
+const SWELL_CELL = 150; // swell strokes: one candidate per cell
+const CURRENT_SPACING = 560; // distance between current bands
 
 /** A repeatable pseudo-random number in 0..1 for a pair of integers (for chart decoration only). */
 function hash(i, j) {
@@ -61,12 +64,93 @@ export function createChartView(pen) {
     ctx.stroke();
   }
 
+  /** Broad soft blobs of lighter / darker water, one per jittered lattice cell (stacked discs fake the soft edge). */
+  function drawTonalPatches(cam) {
+    const firstI = Math.floor(cam.x / PATCH_CELL) - 1;
+    const firstJ = Math.floor(cam.y / PATCH_CELL) - 1;
+    for (let i = firstI; i <= firstI + Math.ceil(VIEW.width / PATCH_CELL) + 1; i += 1) {
+      for (let j = firstJ; j <= firstJ + Math.ceil(VIEW.height / PATCH_CELL) + 1; j += 1) {
+        const x = (i + hash(i + 31, j)) * PATCH_CELL;
+        const y = (j + hash(i, j + 53)) * PATCH_CELL;
+        const radius = PATCH_CELL * (0.45 + 0.35 * hash(i + 5, j + 9));
+        ctx.fillStyle = hash(i + 77, j + 13) < 0.5 ? PALETTE.seaMid : PALETTE.seaAbyss;
+        ctx.globalAlpha = 0.16;
+        for (let ring = 1; ring >= 0.4; ring -= 0.3) {
+          ctx.beginPath();
+          ctx.arc(x, y, radius * ring, 0, TAU);
+          ctx.fill();
+        }
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  /** Lighter bands of current / shallower water wandering across the open sea (not the shoal discs). */
+  function drawCurrents(cam, world) {
+    const firstBand = Math.floor((cam.y - 200) / CURRENT_SPACING);
+    const lastBand = Math.ceil((cam.y + VIEW.height + 200) / CURRENT_SPACING);
+    const startX = Math.floor(cam.x / 70) * 70 - 70;
+    ctx.strokeStyle = PALETTE.seaShallow;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (let band = firstBand; band <= lastBand; band += 1) {
+      const base = (band + hash(band, 91) * 0.5) * CURRENT_SPACING;
+      const phase = hash(band, 17) * TAU;
+      const slant = (hash(band, 29) - 0.5) * 0.4;
+      for (const [width, alpha] of [[70, 0.05], [38, 0.05], [14, 0.06]]) {
+        ctx.lineWidth = width;
+        ctx.globalAlpha = alpha;
+        ctx.beginPath();
+        for (let x = startX; x <= cam.x + VIEW.width + 70; x += 70) {
+          const y = base + x * slant + 90 * Math.sin(x * 0.0035 + phase + world.time * 0.03);
+          if (x === startX) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  /** Long curved swell strokes that follow a slow directional sine field and creep along it with time. */
+  function drawSwell(cam, world) {
+    ctx.strokeStyle = PALETTE.swell;
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    const firstI = Math.floor(cam.x / SWELL_CELL) - 1;
+    const firstJ = Math.floor(cam.y / SWELL_CELL) - 1;
+    for (let i = firstI; i <= firstI + Math.ceil(VIEW.width / SWELL_CELL) + 1; i += 1) {
+      for (let j = firstJ; j <= firstJ + Math.ceil(VIEW.height / SWELL_CELL) + 1; j += 1) {
+        if (hash(i + 3, j + 71) < 0.4) continue;
+        const crest = hash(i + 11, j);
+        const x0 = (i + hash(i, j + 3)) * SWELL_CELL;
+        const y0 = (j + hash(j + 5, i)) * SWELL_CELL;
+        const angle = 0.35 * Math.sin(x0 * 0.0017 + y0 * 0.0011 + world.time * 0.1) + 0.25;
+        const creep = Math.sin(world.time * 0.5 + crest * TAU) * 6;
+        const half = 34 + 26 * crest;
+        const ax = Math.cos(angle);
+        const ay = Math.sin(angle);
+        const cx = x0 - ay * creep;
+        const cy = y0 + ax * creep;
+        const bow = 12 * (crest + 0.5);
+        ctx.moveTo(cx - ax * half, cy - ay * half);
+        ctx.quadraticCurveTo(cx - ay * bow, cy + ax * bow, cx + ax * half, cy + ay * half);
+      }
+    }
+    ctx.stroke();
+  }
+
   function drawSea(cam, world) {
     ctx.fillStyle = PALETTE.seaAbyss;
     ctx.fillRect(0, 0, VIEW.width, VIEW.height);
     ctx.translate(-cam.x, -cam.y);
     ctx.fillStyle = PALETTE.seaDeep;
     ctx.fillRect(0, 0, CHART.width, CHART.height);
+
+    drawTonalPatches(cam);
+    drawCurrents(cam, world);
+    drawSwell(cam, world);
 
     // Wave ticks: short arcs scattered on a fixed lattice.
     ctx.strokeStyle = PALETTE.grid;

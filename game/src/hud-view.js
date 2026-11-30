@@ -123,13 +123,18 @@ export function createHudView(pen) {
     wrap(news ?? '', PANEL.width - pad * 2, 18).slice(0, 2).forEach((line, index) => text(line, pad, 698 + index * 18, 18, PALETTE.parchment));
   }
 
-  /** Numbers that climb and fade: world-anchored ones follow the chart, `screen` ones sit in the view. */
-  function drawFloaters(fx, cam) {
+  /** Numbers that climb and fade: world-anchored ones follow the chart, `screen` ones sit in the view.
+   *  `inWorld(draw)` runs a draw call under the world's zoom pulse; only world-anchored items use it. */
+  function drawFloaters(fx, cam, inWorld = (drawIt) => drawIt()) {
     for (const item of fx.floaters) {
       const share = item.age / item.life;
       const eased = 1 - (1 - share) * (1 - share);
       ctx.globalAlpha = share < 0.65 ? 1 : 1 - (share - 0.65) / 0.35;
-      label(item.text, item.screen ? item.x : item.x - cam.x, (item.screen ? item.y : item.y - cam.y) - FLOATER_RISE * eased, item.size, item.color);
+      const x = item.screen ? item.x : item.x - cam.x;
+      const y = (item.screen ? item.y : item.y - cam.y) - FLOATER_RISE * eased;
+      const put = () => label(item.text, x, y, item.size, item.color);
+      if (item.screen) put();
+      else inWorld(put);
     }
     ctx.globalAlpha = 1;
   }

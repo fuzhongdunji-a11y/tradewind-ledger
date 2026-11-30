@@ -65,6 +65,20 @@ export function createRenderer(canvas) {
     return { x, y };
   }
 
+  // The firing pulse scales the view about its centre. Everything tied to the world uses this one
+  // transform so it moves with the sea; at pulse 1 (idle, staged shots) nothing is applied at all.
+  function applyPulse(pulse) {
+    if (pulse !== 1) ctx.transform(pulse, 0, 0, pulse, (VIEW.width * (1 - pulse)) / 2, (VIEW.height * (1 - pulse)) / 2);
+  }
+
+  function inPulse(pulse, drawIt) {
+    if (pulse === 1) return drawIt();
+    ctx.save();
+    applyPulse(pulse);
+    drawIt();
+    ctx.restore();
+  }
+
   function draw(world, ui, fx) {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = PALETTE.backdrop;
@@ -77,8 +91,8 @@ export function createRenderer(canvas) {
     ctx.rect(0, 0, VIEW.width, VIEW.height);
     ctx.clip();
     ctx.save();
-    const pulse = fx ? fx.zoomScale() : 1; // firing pulse (feedback.js); exactly 1 when idle, then no transform at all
-    if (pulse !== 1) ctx.transform(pulse, 0, 0, pulse, (VIEW.width * (1 - pulse)) / 2, (VIEW.height * (1 - pulse)) / 2);
+    const pulse = fx ? fx.zoomScale() : 1; // firing pulse (feedback.js); exactly 1 when idle
+    applyPulse(pulse);
     chart.drawSea(cam, world);
     chart.drawShoals(cam);
     chart.drawLand(cam, world);
@@ -87,7 +101,7 @@ export function createRenderer(canvas) {
     ships.drawCannonFire(world);
     if (fx) ships.drawBlasts(fx);
     ctx.restore();
-    chart.drawWindStreaks(world);
+    inPulse(pulse, () => chart.drawWindStreaks(world)); // streaks sit on the sea, so they scale with it
     if (!ui.bare) {
       chart.drawRose(VIEW.width - 80, 84, 46);
       hud.drawMinimap(world, cam);
@@ -97,7 +111,7 @@ export function createRenderer(canvas) {
     else if (ui.screen === SCREEN_PORT) scenes.drawPort(world, ui);
     else if (ui.screen === SCREEN_PAUSE) scenes.drawPause();
     else if (ui.screen === SCREEN_OVER && ui.over) scenes.drawOver(ui);
-    if (fx) hud.drawFloaters(fx, cam);
+    if (fx) hud.drawFloaters(fx, cam, (drawIt) => inPulse(pulse, drawIt));
     ctx.restore();
 
     // The ledger sits at the right edge: VIEW.width .. FIELD.width, full height.

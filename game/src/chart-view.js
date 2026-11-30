@@ -6,6 +6,8 @@ import { TAU } from './canvas-pen.js';
 const ISLAND_NAMES = ['Bonehead Isle', 'Tern Rock', 'Mist Key', 'Anvil Isle', 'Skull Cay', 'Kraken Isle', 'Lonely Cay'];
 const WAVE_CELL = 110;
 const STREAKS = 16;
+const ROSE_CENTER = { x: 2050, y: 1150 }; // printed chart rose, open water, left of the play-shot panel
+const ROSE_RADIUS = 135;
 const PATCH_CELL = 380; // tonal patches: one soft blob per cell
 const SWELL_CELL = 150; // swell strokes: one candidate per cell
 const CURRENT_SPACING = 560; // distance between current bands
@@ -183,6 +185,47 @@ export function createChartView(pen) {
     ctx.lineWidth = 6;
     ctx.strokeStyle = PALETTE.parchment;
     ctx.strokeRect(0, 0, CHART.width, CHART.height);
+    drawChartRose();
+  }
+
+  // Faded printed compass rose on open water: line art, no disc, fixed constants only.
+  function drawChartRose() {
+    const { x, y } = ROSE_CENTER;
+    const R = ROSE_RADIUS;
+    const polar = (angle, r) => [x + Math.cos(angle) * r, y + Math.sin(angle) * r];
+    ctx.strokeStyle = PALETTE.ink;
+    for (const [r, width, alpha] of [[R, 2.5, 0.5], [R * 0.75, 1.5, 0.4]]) {
+      ctx.globalAlpha = alpha;
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, TAU);
+      ctx.stroke();
+    }
+    for (let point = 0; point < 16; point += 1) {
+      const angle = point * (TAU / 16) - Math.PI / 2;
+      const [length, half, base, alpha] = point % 4 === 0 ? [R, 0.16, 33, 0.55] : point % 2 === 0 ? [118, 0.14, 26, 0.55] : [74, 0.1, 18, 0.4];
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = point === 0 ? PALETTE.flag : PALETTE.ink;
+      ctx.beginPath();
+      ctx.moveTo(...polar(angle, length));
+      ctx.lineTo(...polar(angle + half, base));
+      ctx.lineTo(...polar(angle - half, base));
+      ctx.fill();
+    }
+    ctx.globalAlpha = 0.35; // rhumb ticks outside the ring
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    for (let point = 0; point < 8; point += 1) {
+      const angle = point * (TAU / 8);
+      ctx.moveTo(...polar(angle, R + 8));
+      ctx.lineTo(...polar(angle, R + 32));
+    }
+    ctx.stroke();
+    ctx.globalAlpha = 0.55;
+    disc(x, y, 7, PALETTE.ink);
+    ctx.globalAlpha = 0.6;
+    text('N', x, y - R - 24, 24, PALETTE.ink, 'center', true);
+    ctx.globalAlpha = 1;
   }
 
   function onScreen(cam, x, y, margin) {

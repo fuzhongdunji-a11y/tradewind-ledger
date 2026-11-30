@@ -1,79 +1,86 @@
-// The screenshot scenes behind ?shot=start|play|end. Each one plays the real rules forward from a
-// fresh world for a fixed number of steps, steered by a simple autopilot (look ahead each way the
-// paddle could move, keep clear of blocks, chase the lowest coin when that is safe), so the frame
-// is what a short game really looks like and the same seed always gives the same frame.
-import { FIELD, PLAYER, STEP } from './config.js';
-import { EVENT_OVER, KIND_BLOCK } from './world.js';
-import { SCREEN_OVER, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
+// The screenshot scenes behind ?shot=start|play|end. stageShot(world, name) takes a freshly created
+// world and rearranges it, field by field, into a frozen scene: nothing is simulated afterwards, so
+// the same seed always paints the same frame. Placement uses the real world objects (ships, balls),
+// never drawn fakes. Numbers come from SHOT in config.js; the few staging-only values live here.
+import { CARGO, PORTS, SAILING, SHOT } from './config.js';
+import { addShip, KIND_ENEMY, pointOfSailFactor, setBallProgress, shipWeight } from './world.js';
+import { forceBroadside } from './combat.js';
+import { SCREEN_PORT, SCREEN_SAIL, SCREEN_TITLE } from './render.js';
 
-const START_SECONDS = 5;
-const PLAY_SECONDS = 26;
-const END_LIMIT_SECONDS = 600;
-/**
- * How far ahead, in seconds, the autopilot checks each way it could move: the play scene's pilot
- * looks well ahead and keeps all its lives; the end scene's looks only a moment ahead, so it is
- * caught out once the blocks speed up, as a hurried player is.
- */
-const HORIZON_PLAY = 0.7;
-const HORIZON_END = 0.25;
-const SAMPLE = 1 / 30;
-const DIRECTIONS = [0, -1, 1];
-/** Extra room, each side, it keeps between the paddle and a block. */
-const MARGIN = 10;
+/** The wind in every scene: blowing toward this angle off the ship's heading (a beam reach), this strong. */
+const WIND_OFF_HEADING = 1.0;
+const WIND_STRENGTH = 0.85;
+/** How far along its arc the play scene's balls hang. */
+const ARC_PROGRESS = 0.5;
+/** The end scene: a port with a cheap good to buy, and a believable mid-game ledger. */
+const END_PORT = 'lantern';
+const END_LEDGER = { gold: 380, hull: 84, crew: 16, cargo: { spice: 8, cloth: 5 } };
 
-/** Seconds until moving in `direction` (-1, 0, 1) runs the paddle into a block; Infinity when it never does. */
-function timeToHit(state, direction, horizon) {
-  const player = state.player;
-  for (let t = SAMPLE; t <= horizon; t += SAMPLE) {
-    const x = Math.min(FIELD.width - player.width, Math.max(0, player.x + direction * PLAYER.speed * t));
-    for (let index = 0; index < state.items.length; index += 1) {
-      const item = state.items[index];
-      if (!item.active || item.kind !== KIND_BLOCK) continue;
-      const y = item.y + item.speed * t;
-      if (y + item.height > player.y && y < player.y + player.height && item.x < x + player.width + MARGIN && item.x + item.width > x - MARGIN) return t;
-    }
-  }
-  return Infinity;
+/** Puts the ship under way at (x, y) on `heading`, sail at `trim`, at the speed that wind and weight would give it. */
+function setUnderSail(world, x, y, heading, trim) {
+  const player = world.player;
+  const wind = world.wind;
+  wind.angle = heading + WIND_OFF_HEADING;
+  wind.strength = WIND_STRENGTH;
+  wind.base = WIND_STRENGTH;
+  wind.gustLeft = 0;
+  const slow = Math.min(CARGO.maxSlow, CARGO.slowPerTon * shipWeight(player));
+  Object.assign(player, {
+    x,
+    y,
+    heading,
+    trim,
+    trimTarget: trim,
+    speed: SAILING.topSpeed * pointOfSailFactor(heading, wind.angle) * WIND_STRENGTH * trim * (1 - slow),
+    rudder: 0,
+    dockedAt: null,
+    nearPort: null,
+  });
 }
 
-/** Of the safe ways to move, the one toward the lowest coin (or the centre); else the one that is hit last. */
-function autopilot(state, horizon) {
-  const player = state.player;
-  let coin = null;
-  for (let index = 0; index < state.items.length; index += 1) {
-    const item = state.items[index];
-    if (item.active && item.kind !== KIND_BLOCK && (coin === null || item.y > coin.y)) coin = item;
-  }
-  const target = coin === null ? FIELD.width / 2 : coin.x + coin.width / 2;
-  const centre = player.x + player.width / 2;
-  const wanted = target > centre + 8 ? 1 : target < centre - 8 ? -1 : 0;
-  let best = wanted;
-  let bestTime = timeToHit(state, wanted, horizon);
-  for (let index = 0; index < DIRECTIONS.length && bestTime !== Infinity; index += 1) {
-    const time = timeToHit(state, DIRECTIONS[index], horizon);
-    if (time > bestTime) {
-      bestTime = time;
-      best = DIRECTIONS[index];
-    }
-  }
-  return best;
+/** Adds a black-sail enemy at an offset from the player, under way on `heading`. */
+function placeEnemy(world, offset) {
+  const player = world.player;
+  return addShip(world, KIND_ENEMY, player.x + offset.dx, player.y + offset.dy, offset.heading);
 }
 
-/**
- * Set `world` to the named scene (start, play or end; any other name is start) and return the
- * screen to draw over it and the best score to show.
- */
-export function stageShot(name, world) {
-  world.reset();
-  if (name !== 'play' && name !== 'end') {
-    for (let index = 0; index < START_SECONDS / STEP; index += 1) world.step(STEP, 0, true);
-    return { screen: SCREEN_TITLE, best: 0 };
-  }
-  const limit = name === 'end' ? END_LIMIT_SECONDS : PLAY_SECONDS;
-  const horizon = name === 'end' ? HORIZON_END : HORIZON_PLAY;
-  for (let index = 0; index < limit / STEP; index += 1) {
-    if (world.step(STEP, autopilot(world.state, horizon), false) & EVENT_OVER) break;
-  }
-  const over = world.state.lives === 0;
-  return { screen: over ? SCREEN_OVER : SCREEN_PLAY, best: world.state.score };
+function stageStart(world) {
+  const setup = SHOT.start;
+  world.ships.length = 0;
+  setUnderSail(world, setup.player.x, setup.player.y, setup.player.heading, setup.player.trim);
+  for (const enemy of setup.enemies) placeEnemy(world, enemy);
+  return { screen: SCREEN_TITLE, menuIndex: 0, message: '', best: 0, over: null };
+}
+
+function stagePlay(world) {
+  const setup = SHOT.play;
+  const player = world.player;
+  const spec = setup.player;
+  world.ships.length = 0;
+  Object.assign(player, { hull: spec.hull, crew: spec.crew, guns: spec.guns, gold: spec.gold, cargo: { rum: spec.cargo } });
+  setUnderSail(world, spec.x, spec.y, spec.heading, spec.trim);
+
+  // One enemy on the horizon edge: the last (farthest) one in the config.
+  const enemy = placeEnemy(world, setup.enemies[setup.enemies.length - 1]);
+  enemy.speed = 0;
+  const balls = forceBroadside(world, player, enemy.x, enemy.y);
+  for (const ball of balls) setBallProgress(ball, ARC_PROGRESS);
+  return { screen: SCREEN_SAIL, menuIndex: 0, message: 'Black sail off the starboard bow!', best: 0, over: null };
+}
+
+function stageEnd(world) {
+  const port = PORTS.find((entry) => entry.id === END_PORT);
+  const player = world.player;
+  world.ships.length = 0;
+  Object.assign(player, { gold: END_LEDGER.gold, hull: END_LEDGER.hull, crew: END_LEDGER.crew, cargo: { ...END_LEDGER.cargo } });
+  setUnderSail(world, port.x, port.y, 0, SAILING.startTrim);
+  Object.assign(player, { speed: 0, dockedAt: port.id, nearPort: port.id });
+  return { screen: SCREEN_PORT, menuIndex: 0, message: `Welcome to ${port.name}.`, best: 0, over: null };
+}
+
+/** Sets `world` to the named scene (start, play or end; any other name is start) and returns the ui to draw. */
+export function stageShot(world, name) {
+  if (name === 'play') return stagePlay(world);
+  if (name === 'end') return stageEnd(world);
+  return stageStart(world);
 }

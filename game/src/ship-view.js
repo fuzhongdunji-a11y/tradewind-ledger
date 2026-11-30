@@ -154,6 +154,20 @@ export function createShipView(pen) {
     bar(x - 24, y - 52 * size, 48, 9, ship.hull / ship.maxHull, ship.hull / ship.maxHull > 0.4 ? PALETTE.good : PALETTE.warn);
   }
 
+  /** Hostile marker: a dashed warning ring on the water so a distant black sail reads at a glance. */
+  function drawEnemyRing(x, y, size) {
+    const rx = 34 * SHIP_SCALE * size;
+    ctx.save();
+    ctx.globalAlpha = 0.55;
+    ctx.strokeStyle = PALETTE.warn;
+    ctx.lineWidth = 2;
+    ctx.setLineDash([6, 5]);
+    ctx.beginPath();
+    ctx.ellipse(x, y, rx, rx * 0.6, 0, 0, TAU);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   /** Hull size and sail plan of a ship: enemies differ by type (raider small and sleek, galleon big with two sails). */
   function shipBuild(ship) {
     const type = ship.type ? COMBAT.enemyTypes[ship.type] : null;
@@ -236,6 +250,7 @@ export function createShipView(pen) {
       const x = ship.x - Math.cos(ship.heading) * kick;
       const y = ship.y - Math.sin(ship.heading) * kick;
       drawWake(x, y, ship.heading, share * 0.8);
+      if (ship.kind === 'enemy') drawEnemyRing(x, y, shipBuild(ship).size);
       drawShip(x, y, ship.heading, otherShipLook(ship, wind, fx?.flashOf(ship)));
       drawHullBar(ship.x, ship.y, ship, shipBuild(ship).size);
     }

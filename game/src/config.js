@@ -282,8 +282,8 @@ export const SHOT = {
   },
   play: {
     player: { x: 1700, y: 1150, heading: 5.4, trim: 0.7, cargo: 14, guns: 4, hull: 62, crew: 15, gold: 340 },
-    /** Open water up-left, sailing toward the player: nearest feature is the shoal at (1100, 1100), 316 px away. */
-    enemies: [{ dx: -330, dy: -215, heading: 0.58, type: 'galleon' }],
+    /** A brig on the horizon, far up-left, at chart (1450, 820), screen about (200, 76): nearest feature is the shoal at (1100, 1100), 448 px away. */
+    enemies: [{ dx: -250, dy: -330, heading: 0.58, type: 'brig' }],
     /** Arcs in flight: the player's broadside at the near enemy, and that enemy's reply. */
     balls: [
       { from: 'player', to: 0, progress: 0.5 },

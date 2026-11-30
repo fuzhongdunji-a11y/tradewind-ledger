@@ -50,7 +50,8 @@ function stageStart(world) {
   world.ships.length = 0;
   setUnderSail(world, setup.player.x, setup.player.y, setup.player.heading, setup.player.trim);
   for (const enemy of setup.enemies) placeEnemy(world, enemy);
-  return { screen: SCREEN_TITLE, menuIndex: 0, message: '', best: 0, over: null };
+  // bare: the title band and text own this frame, so the HUD rose and minimap are skipped in the staged shot only.
+  return { screen: SCREEN_TITLE, menuIndex: 0, message: '', best: 0, over: null, bare: true };
 }
 
 function stagePlay(world) {

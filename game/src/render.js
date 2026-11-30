@@ -915,8 +915,10 @@ export function createRenderer(canvas) {
     drawCannonFire(world);
     ctx.restore();
     drawWindStreaks(world);
-    drawRose(VIEW.width - 80, 84, 46);
-    drawMinimap(world, cam);
+    if (!ui.bare) {
+      drawRose(VIEW.width - 80, 84, 46);
+      drawMinimap(world, cam);
+    }
 
     if (ui.screen === SCREEN_TITLE) drawTitle(world, ui);
     else if (ui.screen === SCREEN_PORT) drawPort(world, ui);

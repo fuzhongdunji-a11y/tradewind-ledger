@@ -83,6 +83,7 @@ export function createRenderer(canvas) {
     chart.drawPorts(cam, world);
     ships.drawShips(world, fx);
     ships.drawCannonFire(world);
+    if (fx) ships.drawBlasts(fx);
     ctx.restore();
     chart.drawWindStreaks(world);
     if (!ui.bare) {

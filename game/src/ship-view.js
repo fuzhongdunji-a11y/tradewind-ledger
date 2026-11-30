@@ -1,5 +1,7 @@
 // Everything afloat, in chart space: ship silhouettes (white player sail, black enemy sail, striped
-// merchant), wakes and hull bars, then cannon arcs, balls and splashes on top.
+// merchant), wakes and hull bars, then cannon arcs, balls and splashes on top. The gun effects (muzzle
+// flash, smoke, splinters, water columns, sinking hulls) are drawn here from the state feedback.js
+// keeps; every position is a function of effect.age, so nothing here is random.
 import { COMBAT, PALETTE, SAILING } from './config.js';
 import { TAU } from './canvas-pen.js';
 
@@ -134,25 +136,84 @@ export function createShipView(pen) {
     return { size: type?.size ?? 1, beam: type?.beam ?? 1, sails: type?.sails ?? 1, sailScale: type?.sailScale ?? 1 };
   }
 
+  /** How an enemy or merchant looks: its build plus sail colours and how full the sail is. */
+  function otherShipLook(ship, wind, flash) {
+    const enemy = ship.kind === 'enemy';
+    return {
+      ...shipBuild(ship),
+      flash,
+      windRel: ((wind.angle - ship.heading + 3 * Math.PI) % TAU) - Math.PI,
+      trim: 0.8,
+      fullness: ship.speed / ship.topSpeed,
+      sail: enemy ? PALETTE.enemySail : PALETTE.merchantSail,
+      stripe: enemy ? null : PALETTE.merchantStripe,
+      rim: enemy ? PALETTE.parchmentDark : PALETTE.ink,
+      flag: enemy,
+    };
+  }
+
+  /**
+   * A ship going down (feedback.js 'sink' effect): foam ring and bubbles on the water, the hull
+   * rolling onto its side (beam squashes, bow yaws), shrinking and fading, then planks adrift.
+   */
+  function drawSinking(effect, wind) {
+    const age = effect.age;
+    const t = age / effect.life;
+    const roll = Math.min(1, t * 1.6);
+    const drift = effect.speed * 0.5 * (age - (age * age) / (2 * effect.life));
+    const x = effect.x + Math.cos(effect.angle) * drift;
+    const y = effect.y + Math.sin(effect.angle) * drift;
+    ctx.save();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = PALETTE.splash;
+    ctx.globalAlpha = 0.7 * (1 - t);
+    ctx.beginPath();
+    ctx.ellipse(x, y, (24 + 70 * t) * effect.scale, (14 + 40 * t) * effect.scale, effect.angle, 0, TAU);
+    ctx.stroke();
+    ctx.lineWidth = 2;
+    for (const part of effect.parts) {
+      if (!part.bubble) continue;
+      const rise = age - part.delay;
+      if (rise < 0 || rise > 1.4) continue;
+      ctx.globalAlpha = 0.85 * (1 - rise / 1.4);
+      ctx.beginPath();
+      ctx.arc(x + part.ox, y + part.oy - 22 * rise, part.r * (0.6 + 0.4 * rise), 0, TAU);
+      ctx.stroke();
+    }
+    if (t < 0.8) {
+      ctx.globalAlpha = t < 0.45 ? 1 : 1 - (t - 0.45) / 0.35;
+      const look = otherShipLook(effect.ship, wind, 0);
+      look.beam *= 1 - 0.5 * roll;
+      look.size *= 1 - 0.25 * t;
+      drawShip(x, y, effect.angle + effect.side * 0.5 * roll, look);
+    }
+    ctx.globalAlpha = Math.min(1, (1 - t) * 2.5);
+    ctx.fillStyle = PALETTE.hull;
+    ctx.strokeStyle = PALETTE.ink;
+    ctx.lineWidth = 1.5;
+    for (const part of effect.parts) {
+      if (part.bubble) continue;
+      ctx.save();
+      ctx.translate(effect.x + part.ox + part.vx * age, effect.y + part.oy + part.vy * age);
+      ctx.rotate(part.rot + part.spin * age);
+      ctx.fillRect(-part.len / 2, -2.5, part.len, 5);
+      ctx.strokeRect(-part.len / 2, -2.5, part.len, 5);
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
   function drawShips(world, fx) {
     const wind = world.wind;
+    if (fx) for (const effect of fx.effects) if (effect.type === 'sink') drawSinking(effect, wind);
     for (const ship of world.ships) {
       const share = ship.speed / ship.topSpeed;
-      const enemy = ship.kind === 'enemy';
-      const build = shipBuild(ship);
-      drawWake(ship.x, ship.y, ship.heading, share * 0.8);
-      drawShip(ship.x, ship.y, ship.heading, {
-        ...build,
-        flash: fx?.flashOf(ship),
-        windRel: ((wind.angle - ship.heading + 3 * Math.PI) % TAU) - Math.PI,
-        trim: 0.8,
-        fullness: share,
-        sail: enemy ? PALETTE.enemySail : PALETTE.merchantSail,
-        stripe: enemy ? null : PALETTE.merchantStripe,
-        rim: enemy ? PALETTE.parchmentDark : PALETTE.ink,
-        flag: enemy,
-      });
-      drawHullBar(ship.x, ship.y, ship, build.size);
+      const kick = 7 * (fx?.recoilOf(ship) ?? 0);
+      const x = ship.x - Math.cos(ship.heading) * kick;
+      const y = ship.y - Math.sin(ship.heading) * kick;
+      drawWake(x, y, ship.heading, share * 0.8);
+      drawShip(x, y, ship.heading, otherShipLook(ship, wind, fx?.flashOf(ship)));
+      drawHullBar(ship.x, ship.y, ship, shipBuild(ship).size);
     }
     const player = world.player;
     const kick = player.recoil || 0;
@@ -239,5 +300,133 @@ export function createShipView(pen) {
     ctx.globalAlpha = 1;
   }
 
-  return { drawShips, drawCannonFire };
+  // --- gun effects (state in feedback.js; every position here is a function of effect.age) ---
+
+  /** Distance covered after `age` seconds by something that starts at speed 1 and brakes at rate k. */
+  const travel = (age, k) => (1 - Math.exp(-k * age)) / k;
+  const GRAVITY = 300;
+
+  /** The flash at the muzzle: a hot lens along the shot with a few rays, gone in a quarter second. */
+  function drawFlash(effect) {
+    const t = effect.age / effect.life;
+    const length = 50 * (1 - 0.5 * t);
+    const width = 16 * (1 - t);
+    ctx.save();
+    ctx.translate(effect.x, effect.y);
+    ctx.rotate(effect.angle);
+    ctx.globalAlpha = 1 - t * t;
+    ctx.fillStyle = '#ff9d2e';
+    ctx.beginPath();
+    ctx.ellipse(length * 0.4, 0, length, width, 0, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = '#fff4b8';
+    ctx.beginPath();
+    ctx.ellipse(length * 0.3, 0, length * 0.6, width * 0.5, 0, 0, TAU);
+    ctx.fill();
+    ctx.strokeStyle = '#ffe28a';
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (const ray of [-0.6, -0.25, 0.25, 0.6]) {
+      ctx.moveTo(0, 0);
+      ctx.lineTo(Math.cos(ray) * length * 0.9, Math.sin(ray) * length * 0.9);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  /** Powder or hull smoke: puffs thrown out, braking, swelling, drifting down wind and fading. */
+  function drawSmoke(effect) {
+    const color = effect.dark ? 'rgb(70, 62, 56)' : 'rgb(238, 232, 214)';
+    for (const puff of effect.parts) {
+      const age = effect.age - puff.delay;
+      if (age < 0) continue;
+      const t = age / effect.life;
+      const grow = 1 - (1 - t) * (1 - t);
+      ctx.globalAlpha = 0.62 * (1 - t) * Math.min(1, t / 0.08 + 0.35);
+      const run = travel(age, 2.2);
+      disc(effect.x + puff.vx * run + effect.wx * age, effect.y + puff.vy * run + effect.wy * age - 9 * age, puff.r0 + (puff.r1 - puff.r0) * grow, color);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  /** Splinters tumbling out of a hit hull and sparks that die fast; both fall into the sea. */
+  function drawDebris(effect) {
+    const age = effect.age;
+    const run = travel(age, 2.5);
+    ctx.lineCap = 'round';
+    for (const piece of effect.parts) {
+      const lift = piece.vz * age - 0.5 * GRAVITY * age * age;
+      if (lift < -4) continue;
+      const x = effect.x + piece.vx * run;
+      const y = effect.y + piece.vy * run - lift;
+      if (piece.spark) {
+        if (age > 0.35) continue;
+        ctx.globalAlpha = 1 - age / 0.35;
+        ctx.strokeStyle = '#ffd25a';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x - piece.vx * 0.05, y - piece.vy * 0.05 + lift * 0.02);
+        ctx.stroke();
+      } else {
+        ctx.globalAlpha = Math.min(1, (0.9 - age) * 3);
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(piece.rot + piece.spin * age);
+        ctx.fillStyle = PALETTE.hull;
+        ctx.strokeStyle = PALETTE.ink;
+        ctx.lineWidth = 1;
+        ctx.fillRect(-piece.size / 2, -piece.size / 6 - 1, piece.size, piece.size / 3 + 2);
+        ctx.strokeRect(-piece.size / 2, -piece.size / 6 - 1, piece.size, piece.size / 3 + 2);
+        ctx.restore();
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  /** A ball that missed: a tall column of white water that shoots up, then collapses into foam and drops. */
+  function drawColumn(effect) {
+    const age = effect.age;
+    const t = age / effect.life;
+    const rise = t < 0.3 ? 1 - (1 - t / 0.3) ** 2 : (1 - (t - 0.3) / 0.7) ** 1.5;
+    const height = 84 * rise;
+    const half = 12 + 12 * t;
+    const { x, y } = effect;
+    ctx.globalAlpha = t < 0.6 ? 1 : 1 - (t - 0.6) / 0.4;
+    ctx.strokeStyle = PALETTE.splash;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(x, y, 10 + 40 * t, 5 + 20 * t, 0, 0, TAU);
+    ctx.stroke();
+    ctx.fillStyle = PALETTE.splash;
+    ctx.beginPath();
+    ctx.moveTo(x - half, y);
+    ctx.quadraticCurveTo(x - half * 0.4, y - height * 0.5, x - half * 0.45, y - height);
+    ctx.quadraticCurveTo(x, y - height - half * 0.9, x + half * 0.45, y - height);
+    ctx.quadraticCurveTo(x + half * 0.4, y - height * 0.5, x + half, y);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = PALETTE.seaShallow;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    for (const drop of effect.parts) {
+      const lift = drop.vz * age - 0.5 * GRAVITY * 1.1 * age * age;
+      if (lift < 0) continue;
+      disc(x + drop.vx * age, y - 6 - lift, drop.r, PALETTE.splash);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  /** Muzzle flashes, smoke, splinters and water columns, on top of the arcs and balls. */
+  function drawBlasts(fx) {
+    for (const effect of fx.effects) {
+      if (effect.type === 'flash') drawFlash(effect);
+      else if (effect.type === 'smoke') drawSmoke(effect);
+      else if (effect.type === 'debris') drawDebris(effect);
+      else if (effect.type === 'column') drawColumn(effect);
+    }
+  }
+
+  return { drawShips, drawCannonFire, drawBlasts };
 }

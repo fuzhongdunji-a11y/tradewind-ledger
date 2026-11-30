@@ -10,8 +10,8 @@ import { SCREEN_PORT, SCREEN_SAIL, SCREEN_TITLE } from './render.js';
 /** The wind in every scene: blowing toward this angle off the ship's heading (a beam reach), this strong. */
 const WIND_OFF_HEADING = 1.0;
 const WIND_STRENGTH = 0.85;
-/** How far along its arc the play scene's balls hang. */
-const ARC_PROGRESS = 0.5;
+/** How far along its arc the play scene's balls hang: just off the muzzle, so flash and smoke are at their biggest. */
+const ARC_PROGRESS = 0.12;
 /** The end scene: a port with a cheap good to buy, and a believable mid-game ledger. */
 const END_PORT = 'lantern';
 const END_TIME = 40;

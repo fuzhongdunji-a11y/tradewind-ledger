@@ -82,9 +82,12 @@ async function runShot(name) {
   const { stageShot } = await import('./shots.js');
   const world = createWorld(seed);
   const ui = stageShot(world, name);
+  // Noting the staged world once turns its balls in flight into the muzzle effects of their moment.
+  const fx = createFeedback();
+  fx.note(world, 0);
   let painted = 0;
   function paint() {
-    renderer.draw(world, ui);
+    renderer.draw(world, ui, fx);
     painted += 1;
     if (painted < 2) requestAnimationFrame(paint);
     else window.__shotReady = true;

@@ -30,6 +30,8 @@ export const CHART = {
   edgeMargin: 120,
   shoalSlow: 0.55,
   shoalDamagePerSecond: 2,
+  /** Hull lost ramming land at full speed (scaled by the speed of the impact). */
+  islandDamage: 18,
 };
 
 /** Chart positions are fixed (not seeded), so every run and every screenshot sails the same sea. x, y = centre; r = radius. */

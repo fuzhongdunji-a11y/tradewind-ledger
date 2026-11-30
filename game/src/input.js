@@ -1,53 +1,105 @@
-// Keyboard and pointer input. Held keys give a steering direction; one-shot presses (start or
-// restart, pause) are queued as bit flags and taken once by the loop, so a press between two
-// frames is never lost and never counted twice.
+// Keyboard (and one canvas click) input. Held keys are read as levels; presses are queued and
+// handed over once by poll(), so a press between two frames is never lost and never counted twice.
+// The same physical key means different things per screen (Up/Down trims the sail at sea and moves
+// the menu cursor in port); this file only reports the presses, main.js decides what they mean.
+//
+//   poll() -> {
+//     rudder          -1 | 0 | 1   held: Left/A = -1 (to port), Right/D = +1 (to starboard)
+//     fireHeld        boolean      held: Space
+//     trimStep        -1 | 0 | 1   queued: Up/W = +1 (more sail), Down/S = -1 (less sail)
+//     menuMove        -1 | 0 | 1   queued: Up/W = -1 (cursor up), Down/S = +1 (cursor down)
+//     adjust          -1 | 0 | 1   queued: Left/A = -1 (sell), Right/D = +1 (buy)
+//     confirmPressed  boolean      queued: Enter, or a click on the canvas (title / score screens)
+//     activatePressed boolean      queued: Enter only (port menu rows, open the market)
+//     pausePressed    boolean      queued: P or Escape (pause, or leave port)
+//   }
+// The returned object is reused: read it before the next poll().
 
-export const ACTION_CONFIRM = 1;
-export const ACTION_PAUSE = 2;
-
-const LEFT = new Set(['ArrowLeft', 'KeyA']);
-const RIGHT = new Set(['ArrowRight', 'KeyD']);
-const CONFIRM = new Set(['Space', 'Enter']);
-const PAUSE = new Set(['KeyP', 'Escape']);
+const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 
 export function createInput(target) {
-  let left = false;
-  let right = false;
-  let actions = 0;
+  const held = { left: false, right: false, fire: false };
+  const queued = { trim: 0, menu: 0, adjust: 0, confirm: false, activate: false, pause: false };
+  const reading = { rudder: 0, fireHeld: false, trimStep: 0, menuMove: 0, adjust: 0, confirmPressed: false, activatePressed: false, pausePressed: false };
+
+  function press(code, repeat) {
+    switch (code) {
+      case 'ArrowLeft':
+      case 'KeyA':
+        held.left = true;
+        queued.adjust -= 1;
+        return true;
+      case 'ArrowRight':
+      case 'KeyD':
+        held.right = true;
+        queued.adjust += 1;
+        return true;
+      case 'ArrowUp':
+      case 'KeyW':
+        if (!repeat) queued.trim += 1;
+        queued.menu -= 1;
+        return true;
+      case 'ArrowDown':
+      case 'KeyS':
+        if (!repeat) queued.trim -= 1;
+        queued.menu += 1;
+        return true;
+      case 'Space':
+        held.fire = true;
+        return true;
+      case 'Enter':
+        if (!repeat) {
+          queued.confirm = true;
+          queued.activate = true;
+        }
+        return true;
+      case 'KeyP':
+      case 'Escape':
+        if (!repeat) queued.pause = true;
+        return true;
+      default:
+        return false;
+    }
+  }
 
   window.addEventListener('keydown', (event) => {
-    if (LEFT.has(event.code)) left = true;
-    else if (RIGHT.has(event.code)) right = true;
-    else if (CONFIRM.has(event.code)) {
-      if (!event.repeat) actions |= ACTION_CONFIRM;
-    } else if (PAUSE.has(event.code)) {
-      if (!event.repeat) actions |= ACTION_PAUSE;
-    } else return;
-    event.preventDefault();
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (press(event.code, event.repeat)) event.preventDefault();
   });
   window.addEventListener('keyup', (event) => {
-    if (LEFT.has(event.code)) left = false;
-    else if (RIGHT.has(event.code)) right = false;
+    if (event.code === 'ArrowLeft' || event.code === 'KeyA') held.left = false;
+    else if (event.code === 'ArrowRight' || event.code === 'KeyD') held.right = false;
+    else if (event.code === 'Space') held.fire = false;
+    else return;
+    event.preventDefault();
   });
   // A key released while the tab is hidden never sends keyup: let go of everything on blur.
   window.addEventListener('blur', () => {
-    left = false;
-    right = false;
+    held.left = false;
+    held.right = false;
+    held.fire = false;
   });
   target.addEventListener('pointerdown', () => {
-    actions |= ACTION_CONFIRM;
+    queued.confirm = true;
   });
 
   return {
-    /** -1 for left, 1 for right, 0 for neither or both. */
-    direction() {
-      return (right ? 1 : 0) - (left ? 1 : 0);
-    },
-    /** The one-shot presses since the last call, as ACTION_* flags. */
-    takeActions() {
-      const taken = actions;
-      actions = 0;
-      return taken;
+    poll() {
+      reading.rudder = (held.right ? 1 : 0) - (held.left ? 1 : 0);
+      reading.fireHeld = held.fire;
+      reading.trimStep = clamp(queued.trim, -1, 1);
+      reading.menuMove = clamp(queued.menu, -1, 1);
+      reading.adjust = clamp(queued.adjust, -1, 1);
+      reading.confirmPressed = queued.confirm;
+      reading.activatePressed = queued.activate;
+      reading.pausePressed = queued.pause;
+      queued.trim = 0;
+      queued.menu = 0;
+      queued.adjust = 0;
+      queued.confirm = false;
+      queued.activate = false;
+      queued.pause = false;
+      return reading;
     },
   };
 }

@@ -1,18 +1,37 @@
-// Boot and the one loop: input is read every frame, the world advances in fixed 1/60 s steps
-// (several in a slow frame, none in a fast one), and the renderer paints what is there. The game
-// moves between four screens: title, play, paused and game over.
+// Boot and the one loop: input is polled every frame, the world advances in fixed 1/60 s steps
+// (several in a slow frame, none in a fast one) while the ship is at sea, and the renderer paints
+// what is there. The game moves between five states: title, sail, port, pause and over.
 //
-// ?seed=N fixes the falling pattern. ?shot=start|play|end (with &seed=N) stages that scene
-// instead of running the loop, paints it twice and sets window.__shotReady for a screenshot.
-import { BEST_KEY, LIVES, STEP } from './config.js';
-import { createRandom } from './random.js';
-import { createWorld, EVENT_HIT, EVENT_OVER } from './world.js';
-import { ACTION_CONFIRM, ACTION_PAUSE, createInput } from './input.js';
-import { createRenderer, SCREEN_OVER, SCREEN_PAUSED, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
-import { stageShot } from './shots.js';
+//   title -Enter-> sail         sail -docked-> port        port -Esc-> sail
+//   sail -P-> pause -P-> sail   sail -win/sunk-> over      over -Enter-> title
+//
+// ?seed=N fixes the sea's randomness. ?shot=start|play|end (with &seed=N) stages that scene
+// instead of running the loop: shots.js's stageShot(world, name) mutates a fresh world into the
+// scene and returns the `ui` to draw; it is painted twice, then window.__shotReady is set.
+import { BEST_KEY, PORTS, STEP, TRADE } from './config.js';
+import { checkWin, createWorld, step as stepWorld, EVENT_DIG, EVENT_DOCKED, EVENT_GUST, EVENT_HIT_ISLAND, EVENT_SUNK } from './world.js';
+import { EVENT_ENEMY_HIT, EVENT_LOOT, EVENT_PLAYER_HIT, requestFire, updateCombat } from './combat.js';
+import { buy, buyGun, hireCrew, repair, sell } from './trade.js';
+import { buildOver } from './score.js';
+import { createInput } from './input.js';
+import { createRenderer, SCREEN_OVER, SCREEN_PAUSE, SCREEN_PORT, SCREEN_SAIL, SCREEN_TITLE } from './render.js';
 
 /** The longest frame the loop catches up on; a longer stall (a hidden tab) is dropped, not replayed. */
 const MAX_FRAME = 0.25;
+/** How long a news line stays up (s of play time). */
+const MESSAGE_SECONDS = 4;
+/** Port menu rows: one per good, then these three services (the order render.js draws them in). */
+const SERVICE_ROWS = 3;
+const MENU_ROWS = TRADE.goods.length + SERVICE_ROWS;
+/** Speed (px/s) a ship has when it casts off, so the rudder bites at once. */
+const CAST_OFF_SPEED = 30;
+/** The title scene: the ship circles in open water on a gentle rudder, full sail. */
+const TITLE_START = { x: 1400, y: 1250, heading: 0.3 };
+const TITLE_RUDDER = 0.5;
+const TITLE_RUDDER_SWAY = 0.2;
+const TITLE_RUDDER_PERIOD = 9;
+/** The title ship raises its sail with two trim presses (the world counts a press once). */
+const TITLE_TRIM_STEPS = [0, 2];
 
 const params = new URLSearchParams(window.location.search);
 const shot = params.get('shot');
@@ -21,7 +40,6 @@ const seed = Number.isInteger(seedParam) ? seedParam : Math.floor(Math.random() 
 
 const canvas = document.getElementById('game');
 const status = document.getElementById('status');
-const world = createWorld(createRandom(seed));
 const renderer = createRenderer(canvas);
 
 function readBest() {
@@ -40,11 +58,19 @@ function saveBest(value) {
   }
 }
 
-function runShot(name) {
-  const scene = stageShot(name, world);
+function announce(message) {
+  status.textContent = message;
+}
+
+// --- screenshot mode ---
+
+async function runShot(name) {
+  const { stageShot } = await import('./shots.js');
+  const world = createWorld(seed);
+  const ui = stageShot(world, name);
   let painted = 0;
   function paint() {
-    renderer.draw(world.state, scene.screen, scene.best);
+    renderer.draw(world, ui);
     painted += 1;
     if (painted < 2) requestAnimationFrame(paint);
     else window.__shotReady = true;
@@ -52,81 +78,225 @@ function runShot(name) {
   requestAnimationFrame(paint);
 }
 
+// --- the game ---
+
 function runGame() {
   const input = createInput(canvas);
-  let screen = SCREEN_TITLE;
-  let best = readBest();
+  const ui = { screen: SCREEN_TITLE, menuIndex: 0, message: '', best: readBest(), over: null };
   let accumulator = 0;
   let last = performance.now();
+  let voyages = 0;
+  let trimPulse = 0;
+  let titleSteps = 0;
+  let messageLeft = 0;
+  let world = createTitleWorld();
 
-  // Screen readers (and anyone watching the page's text) hear the screen changes and each hit.
-  function announce(message) {
-    status.textContent = message;
+  function createTitleWorld() {
+    const fresh = createWorld(seed);
+    const player = fresh.player;
+    Object.assign(player, { x: TITLE_START.x, y: TITLE_START.y, heading: TITLE_START.heading, dockedAt: null, nearPort: null });
+    titleSteps = 0;
+    return fresh;
   }
 
-  function startGame() {
-    world.reset();
+  function say(message, seconds = MESSAGE_SECONDS) {
+    ui.message = message;
+    messageLeft = seconds;
+  }
+
+  function setScreen(next, announcement) {
+    ui.screen = next;
     accumulator = 0;
-    screen = SCREEN_PLAY;
-    announce(`Playing. ${LIVES} lives.`);
+    if (announcement) announce(announcement);
   }
 
-  function endGame() {
-    screen = SCREEN_OVER;
-    if (world.state.score > best) {
-      best = world.state.score;
-      saveBest(best);
+  function startVoyage() {
+    world = createWorld(seed + voyages);
+    voyages += 1;
+    trimPulse = 0;
+    say('Gull Haven. Fair winds, captain! Enter opens the market.', 6);
+    setScreen(SCREEN_SAIL, 'Set sail from Gull Haven. Arrow keys steer, Space fires.');
+  }
+
+  function finishVoyage(result, via) {
+    const over = buildOver(world, result, via);
+    over.best = ui.best;
+    over.newBest = over.score > ui.best;
+    if (over.newBest) {
+      ui.best = over.score;
+      over.best = over.score;
+      saveBest(ui.best);
     }
-    announce(`Game over. Score ${world.state.score}. Best ${best}.`);
+    ui.over = over;
+    setScreen(SCREEN_OVER, result === 'victory' ? `Victory. Score ${over.score}.` : `Your ship is sunk. Score ${over.score}.`);
   }
 
-  function handleActions() {
-    const actions = input.takeActions();
-    if (actions & ACTION_CONFIRM && (screen === SCREEN_TITLE || screen === SCREEN_OVER)) startGame();
-    else if (actions & ACTION_PAUSE && screen === SCREEN_PLAY) {
-      screen = SCREEN_PAUSED;
-      announce('Paused.');
-    } else if (actions & (ACTION_PAUSE | ACTION_CONFIRM) && screen === SCREEN_PAUSED) {
-      screen = SCREEN_PLAY;
-      announce('Playing.');
+  function enterPort() {
+    const port = PORTS.find((entry) => entry.id === world.player.dockedAt);
+    if (!port) return;
+    ui.menuIndex = 0;
+    say(`Welcome to ${port.name}.`, 60);
+    setScreen(SCREEN_PORT, `Docked at ${port.name}. Up and down choose, left sells, right buys.`);
+  }
+
+  function leavePort() {
+    const player = world.player;
+    player.speed = Math.max(player.speed, CAST_OFF_SPEED);
+    say('Fair winds!');
+    setScreen(SCREEN_SAIL, 'Back at sea.');
+  }
+
+  // --- at sea ---
+
+  function noteEvents(events) {
+    if (events & EVENT_LOOT) {
+      const loot = world.lastLoot;
+      if (loot) {
+        const goods = loot.tons ? `, ${loot.tons} t ${TRADE.goods.find((good) => good.id === loot.good)?.name ?? ''}` : '';
+        say(`Prize taken: +${loot.gold} gold${goods}`, 6);
+      }
+    } else if (events & EVENT_PLAYER_HIT) say(`Hit! Hull ${Math.ceil(world.player.hull)}`);
+    else if (events & EVENT_HIT_ISLAND) say('Aground! The hull takes a beating.');
+    else if (events & EVENT_ENEMY_HIT) say('A hit on the black sail!');
+    else if (events & EVENT_DIG) say('The chest is yours! Sail it home to Gull Haven.', 8);
+    else if (events & EVENT_GUST) say('A gust fills the sails.');
+  }
+
+  /** One fixed step at sea: world first, then combat (the S2 frame contract). Returns the events. */
+  function sailStep(command) {
+    let events = stepWorld(world, { rudder: command.rudder, trim: trimPulse }, STEP);
+    trimPulse = 0;
+    if (command.fireHeld && !world.over) requestFire(world);
+    events |= updateCombat(world, STEP);
+    return events;
+  }
+
+  function handleSailing(command, dt) {
+    if (command.trimStep) trimPulse = command.trimStep;
+    accumulator += dt;
+    while (accumulator >= STEP && ui.screen === SCREEN_SAIL) {
+      accumulator -= STEP;
+      const events = sailStep(command);
+      noteEvents(events);
+      if (events & EVENT_SUNK || world.over) {
+        finishVoyage('sunk', null);
+        return;
+      }
+      const win = checkWin(world);
+      if (win) {
+        finishVoyage('victory', win);
+        return;
+      }
+      if (events & EVENT_DOCKED) enterPort();
+      messageLeft -= STEP;
     }
+    if (messageLeft <= 0 && ui.screen === SCREEN_SAIL) ui.message = '';
   }
 
-  function step() {
-    if (screen === SCREEN_TITLE) {
-      world.step(STEP, 0, true);
+  // --- the market ---
+
+  function tradeMessage(verb, result, name) {
+    if (!result.ok) return result.reason ? result.reason[0].toUpperCase() + result.reason.slice(1) : 'Nothing done.';
+    return `${verb} ${result.units} ${name} (${verb === 'Bought' ? '-' : '+'}${result.gold}g)`;
+  }
+
+  function activateRow(portId, adjust) {
+    const goods = TRADE.goods;
+    const row = ui.menuIndex;
+    if (row < goods.length) {
+      const good = goods[row];
+      if (adjust < 0) say(tradeMessage('Sold', sell(world, portId, good, 1), good.name), 60);
+      else say(tradeMessage('Bought', buy(world, portId, good, 1), good.name), 60);
       return;
     }
-    const events = world.step(STEP, input.direction(), false);
-    if (events & EVENT_OVER) endGame();
-    else if (events & EVENT_HIT) announce(world.state.lives === 1 ? 'Hit. 1 life left.' : `Hit. ${world.state.lives} lives left.`);
+    if (adjust < 0) return;
+    const service = row - goods.length;
+    if (service === 0) {
+      const result = repair(world);
+      say(result.ok ? `Hull mended: +${Math.round(result.hull)} for ${result.gold}g` : `Repairs: ${result.reason}`, 60);
+    } else if (service === 1) {
+      const result = hireCrew(world, 1);
+      say(result.ok ? `Sailor hired (-${result.gold}g)` : `Crew: ${result.reason}`, 60);
+    } else {
+      const result = buyGun(world);
+      say(result.ok ? `Cannon fitted (-${result.gold}g)` : `Cannon: ${result.reason}`, 60);
+    }
+  }
+
+  function handlePort(command) {
+    const portId = world.player.dockedAt;
+    if (!portId) {
+      setScreen(SCREEN_SAIL);
+      return;
+    }
+    if (command.menuMove) ui.menuIndex = (ui.menuIndex + command.menuMove + MENU_ROWS) % MENU_ROWS;
+    if (command.adjust) activateRow(portId, command.adjust);
+    else if (command.activatePressed) activateRow(portId, 1);
+    const win = checkWin(world);
+    if (win) finishVoyage('victory', win);
+    else if (command.pausePressed) leavePort();
+  }
+
+  // --- the title ---
+
+  function handleTitle(command, dt) {
+    if (command.confirmPressed) {
+      startVoyage();
+      return;
+    }
+    accumulator += dt;
+    while (accumulator >= STEP) {
+      accumulator -= STEP;
+      const sway = Math.sin((titleSteps * STEP * Math.PI * 2) / TITLE_RUDDER_PERIOD);
+      const trim = TITLE_TRIM_STEPS.includes(titleSteps) ? 1 : 0;
+      stepWorld(world, { rudder: TITLE_RUDDER + TITLE_RUDDER_SWAY * sway, trim }, STEP);
+      titleSteps += 1;
+    }
+    // The title ship has no steering hand: if it ever gets hurt or docks (which stops it), start the scene over.
+    if (world.over || world.player.dockedAt || world.player.hull < world.player.maxHull) world = createTitleWorld();
   }
 
   function frame(now) {
     requestAnimationFrame(frame);
-    accumulator += Math.min((now - last) / 1000, MAX_FRAME);
+    const dt = Math.min((now - last) / 1000, MAX_FRAME);
     last = now;
-    handleActions();
-    if (screen === SCREEN_TITLE || screen === SCREEN_PLAY) {
-      while (accumulator >= STEP && (screen === SCREEN_TITLE || screen === SCREEN_PLAY)) {
-        step();
-        accumulator -= STEP;
-      }
-    } else {
-      accumulator = 0;
+    const command = input.poll();
+
+    switch (ui.screen) {
+      case SCREEN_TITLE:
+        handleTitle(command, dt);
+        break;
+      case SCREEN_SAIL:
+        if (command.pausePressed) setScreen(SCREEN_PAUSE, 'Paused.');
+        else if (command.activatePressed && world.player.dockedAt) enterPort();
+        else handleSailing(command, dt);
+        break;
+      case SCREEN_PORT:
+        handlePort(command);
+        break;
+      case SCREEN_PAUSE:
+        if (command.pausePressed || command.confirmPressed) setScreen(SCREEN_SAIL, 'Playing.');
+        break;
+      case SCREEN_OVER:
+        if (command.confirmPressed) {
+          world = createTitleWorld();
+          ui.over = null;
+          ui.message = '';
+          setScreen(SCREEN_TITLE, 'Tradewind Ledger. Press Enter to set sail.');
+        }
+        break;
+      default:
+        break;
     }
-    renderer.draw(world.state, screen, best);
+    renderer.draw(world, ui);
   }
 
-  // Leaving the tab pauses a running game rather than letting blocks fall unseen.
+  // Leaving the tab pauses a voyage rather than letting the sea play on unseen.
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden && screen === SCREEN_PLAY) {
-      screen = SCREEN_PAUSED;
-      announce('Paused.');
-    }
+    if (document.hidden && ui.screen === SCREEN_SAIL) setScreen(SCREEN_PAUSE, 'Paused.');
   });
 
-  announce('Block Dodger. Press Space or click to start.');
+  announce('Tradewind Ledger. Press Enter to set sail.');
   requestAnimationFrame(frame);
 }
 

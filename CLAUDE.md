@@ -43,6 +43,7 @@ A ship under sail on a charted sea; the crew/cargo panel; an enemy sail on the h
 ## File plan
 - `config.js` palette and all tuning constants
 - `world.js` chart, wind, ships, cargo, cannonballs, `step()` returning event flags
+- `terrain.js` shoal lookup, clear-water test, land push-out and chart-edge clamp
 - `combat.js` cannon and enemy AI; `trade.js` port prices and buy/sell
 - `render.js` canvas, camera and draw order (public entry); it calls the view modules below
 - `canvas-pen.js` shared canvas primitives (text, label, disc, bar, box, dim)

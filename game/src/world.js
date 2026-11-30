@@ -6,8 +6,9 @@
 //
 // Units and angles follow config.js: radians, 0 = east, clockwise on screen. A wind angle is the
 // direction the wind blows toward. A rudder of +1 turns clockwise (to starboard on screen).
-import { CARGO, CHART, COMBAT, GOAL, ISLANDS, PLAYER, PORTS, SAILING, SHOALS, TRADE, TREASURE_ISLAND, WIND } from './config.js';
+import { CARGO, CHART, COMBAT, GOAL, PLAYER, PORTS, SAILING, TRADE, TREASURE_ISLAND, WIND } from './config.js';
 import { createRandom } from './random.js';
+import { clampToChart, isClearWater, LAND, pushOutOfLand, shoalAt } from './terrain.js';
 
 export const EVENT_DOCKED = 1;
 export const EVENT_DIG = 2;
@@ -22,8 +23,6 @@ export const KIND_ENEMY = 'enemy';
 export const KIND_MERCHANT = 'merchant';
 
 const TAU = Math.PI * 2;
-/** Land is every island plus the treasure island. */
-const LAND = [...ISLANDS, TREASURE_ISLAND];
 const HOME_PORT = PORTS.find((port) => port.home);
 
 /** Share of top speed at which the rudder bites fully; slower, the ship turns at turnRateAtSpeedZero. */
@@ -91,44 +90,6 @@ export function pointOfSailFactor(heading, windAngle) {
     return lerp(SAILING.upwindFactor, SAILING.beamFactor, along * along * (3 - 2 * along));
   }
   return lerp(SAILING.beamFactor, SAILING.downwindFactor, (offWind - Math.PI / 2) / (Math.PI / 2));
-}
-
-/** The shoal under a point, or null. */
-function shoalAt(x, y) {
-  for (const shoal of SHOALS) if (distance(x, y, shoal.x, shoal.y) < shoal.r) return shoal;
-  return null;
-}
-
-function isClearWater(x, y, margin) {
-  for (const land of LAND) if (distance(x, y, land.x, land.y) < land.r + margin) return false;
-  return true;
-}
-
-/** Pushes a ship out of any land it overlaps; returns the land touched, or null. */
-function pushOutOfLand(ship, radius) {
-  for (const land of LAND) {
-    const dx = ship.x - land.x;
-    const dy = ship.y - land.y;
-    const gap = land.r + radius;
-    const d = Math.hypot(dx, dy);
-    if (d >= gap) continue;
-    const nx = d > 0 ? dx / d : 1;
-    const ny = d > 0 ? dy / d : 0;
-    ship.x = land.x + nx * gap;
-    ship.y = land.y + ny * gap;
-    return land;
-  }
-  return null;
-}
-
-/** Keeps a ship inside the chart's margin; returns whether it had to. */
-function clampToChart(ship) {
-  const x = clamp(ship.x, CHART.edgeMargin, CHART.width - CHART.edgeMargin);
-  const y = clamp(ship.y, CHART.edgeMargin, CHART.height - CHART.edgeMargin);
-  const clamped = x !== ship.x || y !== ship.y;
-  ship.x = x;
-  ship.y = y;
-  return clamped;
 }
 
 function createWind(random) {

@@ -280,18 +280,29 @@ export function createShipView(pen) {
     for (const ball of world.balls) {
       const color = ball.owner === 'player' ? PALETTE.arc : PALETTE.warn;
       const rise = 4 * COMBAT.arcHeight;
-      ctx.setLineDash([11, 8]);
-      ctx.lineWidth = 3.5;
-      ctx.strokeStyle = color;
-      ctx.beginPath();
+      // Three passes over one path so the pale arc reads over dark sea and light shallows:
+      // a soft ribbon, a dark dashed bed, then the bright dashes on top.
+      const arc = new Path2D();
       for (let step = 0; step <= 20; step += 1) {
         const t = step / 20;
         const ax = lerp(ball.fromX, ball.toX, t);
         const ay = lerp(ball.fromY, ball.toY, t) - rise * t * (1 - t);
-        if (step === 0) ctx.moveTo(ax, ay);
-        else ctx.lineTo(ax, ay);
+        if (step === 0) arc.moveTo(ax, ay);
+        else arc.lineTo(ax, ay);
       }
-      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.lineWidth = 11;
+      ctx.strokeStyle = color;
+      ctx.globalAlpha = 0.16;
+      ctx.stroke(arc);
+      ctx.globalAlpha = 1;
+      ctx.setLineDash([11, 8]);
+      ctx.lineWidth = 6;
+      ctx.strokeStyle = PALETTE.arcShadow;
+      ctx.stroke(arc);
+      ctx.lineWidth = 3.5;
+      ctx.strokeStyle = color;
+      ctx.stroke(arc);
       ctx.setLineDash([]);
 
       ctx.lineWidth = 3;

@@ -17,9 +17,10 @@ const ARC_PROGRESS = 0.12;
 const END_PORT = 'lantern';
 const END_TIME = 40;
 const END_LEDGER = { gold: 380, hull: 84, crew: 16, cargo: { spice: 8, cloth: 5 } };
-/** The win scene: home port, a frozen clock under par (so the speed bonus is real), and an end-of-run ledger. */
+/** The win scene: home port, a frozen clock under par (so the speed bonus is real), and a fortune traded up
+ *  to a purse just past the goal (the win fires on docking, so a real run ends a little over the line). */
 const WIN_TIME = 512;
-const WIN_LEDGER = { gold: 640, hull: 76, crew: 15, guns: 6, cargo: { rum: 6, spice: 4 } };
+const WIN_LEDGER = { gold: 2560, hull: 76, crew: 15, guns: 6, cargo: { rum: 6, spice: 4 } };
 
 /** Puts the ship under way at (x, y) on `heading`, sail at `trim`, at the speed that wind and weight would give it. */
 function setUnderSail(world, x, y, heading, trim) {
@@ -86,18 +87,18 @@ function stageEnd(world) {
   return { screen: SCREEN_PORT, menuIndex: 0, message: `Welcome to ${port.name}.`, best: 0, over: null };
 }
 
-/** Docked at the home port with the chest aboard (the state checkWin calls a 'chest' win), score screen up. */
+/** Docked at the home port with a full purse and no chest (the state checkWin calls a 'gold' win): a fortune traded up and brought home, score screen up. */
 function stageWin(world) {
   const port = PORTS.find((entry) => entry.home);
   const player = world.player;
   world.ships.length = 0;
   world.time = WIN_TIME;
-  world.chestTaken = true;
-  Object.assign(player, { ...WIN_LEDGER, cargo: { ...WIN_LEDGER.cargo }, chest: true });
+  world.chestTaken = false;
+  Object.assign(player, { ...WIN_LEDGER, cargo: { ...WIN_LEDGER.cargo }, chest: false });
   setUnderSail(world, port.x, port.y, 0, SAILING.startTrim);
   Object.assign(player, { speed: 0, dockedAt: port.id, nearPort: port.id });
   // Built exactly as main.js does at a real win (no stored best yet).
-  const over = buildOver(world, 'victory', 'chest');
+  const over = buildOver(world, 'victory', 'gold');
   over.best = 0;
   over.newBest = over.score > over.best;
   if (over.newBest) over.best = over.score;

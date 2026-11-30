@@ -276,7 +276,7 @@ export const GOAL = {
  */
 export const SHOT = {
   start: {
-    player: { x: 900, y: 1500, heading: 0.3, trim: 1 },
+    player: { x: 860, y: 1500, heading: 0.3, trim: 1 },
   },
   play: {
     player: { x: 1700, y: 1150, heading: 5.4, trim: 0.7, cargo: 14, guns: 4, hull: 62, crew: 15, gold: 340 },

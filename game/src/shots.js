@@ -55,8 +55,7 @@ function stageStart(world) {
   const setup = SHOT.start;
   world.ships.length = 0;
   setUnderSail(world, setup.player.x, setup.player.y, setup.player.heading, setup.player.trim);
-  for (const enemy of setup.enemies) placeEnemy(world, enemy);
-  // bare: the title band and text own this frame, so the HUD rose and minimap are skipped in the staged shot only.
+  // bare: the title band and text own this frame, so the HUD rose and minimap are skipped in the staged shot only, and no hostile sails here - black sails are met at sea (the play scene).
   return { screen: SCREEN_TITLE, menuIndex: 0, message: '', best: 0, over: null, bare: true };
 }
 

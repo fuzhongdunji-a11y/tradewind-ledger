@@ -9,6 +9,7 @@
 //   audio.toggleMute();        // -> the new muted state
 //   audio.setVolume(0.5);      // 0..1 master level
 import { AUDIO } from './config.js';
+import { clamp } from './geom.js';
 
 export const SFX = Object.freeze({
   fire: 'fire',
@@ -20,8 +21,6 @@ export const SFX = Object.freeze({
   win: 'win',
   lose: 'lose',
 });
-
-const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 
 /** A note: pitch `from` Hz gliding to `to` Hz over `length` s, starting `delay` s from now. */
 const note = (from, to, length, type, gain, delay = 0) => ({ from, to, length, type, gain, delay });

@@ -10,6 +10,7 @@
 // that request, and the reload decides whether a broadside actually leaves the guns.
 import { CHART, COMBAT, TRADE } from './config.js';
 import { angleDiff, EVENT_SUNK, holdSpace, KIND_ENEMY, KIND_MERCHANT, spawnBall } from './world.js';
+import { clamp, distance } from './geom.js';
 
 export const EVENT_PLAYER_FIRED = 256;
 export const EVENT_ENEMY_FIRED = 512;
@@ -40,9 +41,6 @@ const RUN_SECONDS = 4;
 const DESPAWN_BUFFER = 8;
 /** Chance that a sunk ship's loot includes goods as well as gold. */
 const LOOT_CARGO_CHANCE = 0.6;
-
-const distance = (ax, ay, bx, by) => Math.hypot(bx - ax, by - ay);
-const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 
 /** The player asks to fire; updateCombat takes the request on its next call. */
 export function requestFire(world) {

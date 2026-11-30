@@ -35,6 +35,7 @@ Everything is in `game/src/`:
 - `config.js`: palette and all tuning constants, plus the fixed chart data.
 - `world.js`: chart, wind, ships, cargo and cannonballs; `step()` returns event flags.
 - `terrain.js`: shoal lookup, clear-water test, land push-out and chart-edge clamp.
+- `geom.js`: shared `clamp` and `distance` helpers (imports nothing).
 - `combat.js`: cannon fire and enemy AI.
 - `trade.js`: port prices and buy/sell.
 - `render.js`: chart, ship silhouettes, side panel and cannon arcs.

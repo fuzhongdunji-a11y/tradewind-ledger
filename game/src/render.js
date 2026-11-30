@@ -15,7 +15,8 @@
 //   best:      best score so far (title screen)
 // }
 import { CAMERA, CHART, COMBAT, FIELD, PALETTE, VIEW } from './config.js';
-import { clamp, createPen } from './canvas-pen.js';
+import { createPen } from './canvas-pen.js';
+import { clamp } from './geom.js';
 import { createChartView } from './chart-view.js';
 import { createShipView } from './ship-view.js';
 import { createHudView } from './hud-view.js';

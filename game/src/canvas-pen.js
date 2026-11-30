@@ -1,9 +1,9 @@
 // The drawing primitives every renderer module shares: text, outlined labels, discs, bars, boxes and
 // the dimming veil, all bound to one 2D context. Knows nothing about the game, only about paint.
 import { FONT, PALETTE, VIEW } from './config.js';
+import { clamp } from './geom.js';
 
 export const TAU = Math.PI * 2;
-export const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 
 export function createPen(ctx) {
   const fonts = new Map();

@@ -8,7 +8,8 @@
 // direction the wind blows toward. A rudder of +1 turns clockwise (to starboard on screen).
 import { CARGO, CHART, COMBAT, GOAL, PLAYER, PORTS, SAILING, TRADE, TREASURE_ISLAND, WIND } from './config.js';
 import { createRandom } from './random.js';
-import { clamp, clampToChart, distance, isClearWater, LAND, pushOutOfLand, shoalAt } from './terrain.js';
+import { clampToChart, isClearWater, LAND, pushOutOfLand, shoalAt } from './terrain.js';
+import { clamp, distance } from './geom.js';
 
 export const EVENT_DOCKED = 1;
 export const EVENT_DIG = 2;

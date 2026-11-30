@@ -15,7 +15,7 @@
 //   }
 // The returned object is reused: read it before the next poll().
 
-const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
+import { clamp } from './geom.js';
 
 export function createInput(target) {
   const held = { left: false, right: false, fire: false };

@@ -3,13 +3,10 @@
 // margin. Pure geometry over config.js's chart; it holds no state and knows nothing of ships' orders
 // or the wind (world.js calls these while stepping).
 import { CHART, ISLANDS, SHOALS, TREASURE_ISLAND } from './config.js';
+import { clamp, distance } from './geom.js';
 
 /** Land is every island plus the treasure island. */
 export const LAND = [...ISLANDS, TREASURE_ISLAND];
-
-/** Shared geometry helpers: a value held within low..high, and the distance between two points. */
-export const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
-export const distance = (ax, ay, bx, by) => Math.hypot(bx - ax, by - ay);
 
 /** The shoal under a point, or null. */
 export function shoalAt(x, y) {

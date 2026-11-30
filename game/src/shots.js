@@ -22,6 +22,9 @@ const END_LEDGER = { gold: 380, hull: 84, crew: 16, cargo: { spice: 8, cloth: 5 
  *  to a purse just past the goal (the win fires on docking, so a real run ends a little over the line). */
 const WIN_TIME = 512;
 const WIN_LEDGER = { gold: 2560, hull: 76, crew: 15, guns: 6, cargo: { rum: 6, spice: 4 } };
+/** The win ship rides at anchor this far south of the port centre: still inside dock range (port.r + TRADE.dockRange),
+ *  and it walks the camera far enough south that Skull Cay below Gull Haven sits whole in the frame (halo, land, name) instead of clipped by its lower edge. */
+const WIN_ANCHOR_DY = 90;
 
 /** Puts the ship under way at (x, y) on `heading`, sail at `trim`, at the speed that wind and weight would give it. */
 function setUnderSail(world, x, y, heading, trim) {
@@ -109,7 +112,7 @@ function stageWin(world) {
   world.time = WIN_TIME;
   world.chestTaken = false;
   Object.assign(player, { ...WIN_LEDGER, cargo: { ...WIN_LEDGER.cargo }, chest: false });
-  setUnderSail(world, port.x, port.y, 0, SAILING.startTrim);
+  setUnderSail(world, port.x, port.y + WIN_ANCHOR_DY, 0, SAILING.startTrim);
   Object.assign(player, { speed: 0, dockedAt: port.id, nearPort: port.id });
   // Built exactly as main.js does at a real win (no stored best yet).
   const over = buildOver(world, 'victory', 'gold');

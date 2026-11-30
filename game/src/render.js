@@ -103,7 +103,7 @@ export function createRenderer(canvas) {
     ctx.restore();
     inPulse(pulse, () => chart.drawWindStreaks(world)); // streaks sit on the sea, so they scale with it
     if (!ui.bare) {
-      chart.drawRose(VIEW.width - 80, 84, 46);
+      chart.drawRose(87, VIEW.height - 200, 46); // over the minimap, clear of Tern Rock
       hud.drawMinimap(world, cam);
     }
 

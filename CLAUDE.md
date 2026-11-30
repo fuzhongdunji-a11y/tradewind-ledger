@@ -44,6 +44,11 @@ A ship under sail on a charted sea; the crew/cargo panel; an enemy sail on the h
 - `config.js` palette and all tuning constants
 - `world.js` chart, wind, ships, cargo, cannonballs, `step()` returning event flags
 - `combat.js` cannon and enemy AI; `trade.js` port prices and buy/sell
-- `render.js` chart, silhouettes, panel, cannon arc
+- `render.js` canvas, camera and draw order (public entry); it calls the view modules below
+- `canvas-pen.js` shared canvas primitives (text, label, disc, bar, box, dim)
+- `chart-view.js` sea, grid, shoals, islands, ports, wind streaks, compass rose
+- `ship-view.js` ship silhouettes, wakes, cannon arc, balls and splashes
+- `hud-view.js` crew/cargo panel, minimap, floating numbers
+- `scene-view.js` title, port market, pause and score screens
 - `input.js` rudder left/right, sail trim up/down, fire Space, Enter confirm, P pause
 - `main.js` loop, state transitions, shot staging entry; `shots.js` staged scenes

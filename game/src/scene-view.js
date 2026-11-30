@@ -132,9 +132,9 @@ export function createSceneView(pen) {
     dim(0.7);
     const won = over.result === 'victory';
     const w = 620;
-    const h = 560;
+    const h = 490;
     const x = (VIEW.width - w) / 2;
-    const y = (VIEW.height - h) / 2;
+    const y = 50; // bottom edge 540: clears the win shot's island halo (top y 554)
     box(x, y, w, h);
     text(won ? 'VICTORY' : 'SUNK', x + w / 2, y + 84, 72, won ? PALETTE.gold : PALETTE.warn, 'center', true);
     const subtitle = !won ? 'The Tradewind goes down with all hands.' : over.via === 'chest' ? `The treasure of ${TREASURE_ISLAND.name} is home!` : 'The purse is full. A fortune made!';

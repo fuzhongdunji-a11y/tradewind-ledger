@@ -31,7 +31,7 @@ export function createSceneView(pen) {
     ctx.fillStyle = PALETTE.parchmentLight;
     ctx.fillText('TRADEWIND LEDGER', centre, 135, fit);
     text('Trade low, sell high, sink the black sails.', centre, 190, 28, PALETTE.gold, 'center', true, fit);
-    const pulse = 0.65 + 0.35 * Math.sin(world.time * 4);
+    const pulse = 0.90 + 0.10 * Math.sin(world.time * 4);
     ctx.globalAlpha = pulse;
     text('Enter: set sail', centre, 600, 44, PALETTE.text, 'center', true, fit);
     ctx.globalAlpha = 1;
